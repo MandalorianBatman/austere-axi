@@ -189,16 +189,14 @@ intro = TextContent("${title}")
 
 /** What the owner's app reads when it loads its lists and views. */
 const READS = [
-  "/hub/api/projects",
   "/hub/api/pages",
+  "/hub/api/pages?view=archived",
   "/hub/api/people/requests",
   "/hub/api/people",
-  "/hub/api/sidebar",
   "/hub/api/settings",
-  "/hub/api/inbox",
-  "/hub/api/notes",
   "/hub/api/search?q=plan",
   "/",
+  "/?view=settings",
 ];
 
 test("ChangeCounter: moves when another connection commits, not when one reads; 0 when there is no database", async () => {
@@ -281,10 +279,10 @@ test("the pulse: the owner's only; its tick moves on a write by the server or by
 test("a tab that only asks the pulse does not keep an idle server up; reading the hub's lists does", async () => {
   const srv = await startServer({ AUSTERE_AXI_IDLE_TIMEOUT_MS: "2000" });
   const pause = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
-  assert.equal((await call(srv, "GET", "/hub/api/sidebar")).status, 200);
+  assert.equal((await call(srv, "GET", "/hub/api/pages")).status, 200);
   // A tab the owner uses reads the lists: over several idle timeouts the server stays.
   for (const until = Date.now() + 6000; Date.now() < until; await pause(100))
-    assert.equal((await call(srv, "GET", "/hub/api/sidebar")).status, 200);
+    assert.equal((await call(srv, "GET", "/hub/api/pages")).status, 200);
   assert.equal(srv.child.exitCode, null, "the server idle-exited while its lists were read");
 
   // A tab left open only asks the pulse, far more often than the idle timeout: the server answers, and idles out.

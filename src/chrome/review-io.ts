@@ -18,7 +18,7 @@ export const REVIEW_IO: PageIO = {
   clear: (numbers) => {
     if (numbers.includes(latest) && bannerText() === latestText) showBanner("");
   },
-  // The owner's app reads the one sidebar again (shell.tsx).
+  // The owner's app reads the list again (shell.tsx).
   reload: () => {},
   copy: (text, what) => void copyText(text, what),
 };

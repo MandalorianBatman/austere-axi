@@ -13,7 +13,7 @@ austere-axi share list [--links]                           # unopened links and 
 austere-axi share revoke Ana                               # a name or an id; immediate
 ```
 
-- In the review page, **New link** in the panel's Share section (**⋯ → Share…** goes there) does the same: name, reach, hold or auto, then the link with **Copy link**. The section also lists the unopened links that reach the page (**Copy**, **Revoke**), the Tailscale and local-network addresses (**Copy**) and the page as one file (**Download**). Settings › People and access has **New link** too.
+- In the review page, **New link** in the panel's Share section (**⋯ → Share…** goes there) does the same: name, reach, hold or auto, then the link with **Copy link**. The section also lists the unopened links that reach the page (**Copy**, **Revoke**), the Tailscale and local-network addresses (**Copy**) and the page as one file (**Download**).
 - Send the link to that one person.
 - Needs Tailscale, the local network switched on, `AUSTERE_AXI_HOST`, `AUSTERE_AXI_LINK_HOST` or `AUSTERE_AXI_LINK_URL`; otherwise `share` fails.
 - A name is 1–40 characters on one line, not `owner`, `you`, `agent`, `me` or `render check`, and does not start with `Agent (` (an agent session's signature).
@@ -25,8 +25,8 @@ austere-axi share revoke Ana                               # a name or an id; im
 - **Scope**, set at creation (Settings › People and access can change it later): the page (default), the page's project (`--project <name>`, must be the page's own), or every page (`--all`). Checked on every reviewer route: page, files, conversation, event stream, sending notes. Outside scope: "This page is not shared with you". A device opens other in-scope pages by address (`/s/<id>`); nothing lists them.
 - **Hold (default):** a teammate's note (or text edit) waits in your side panel: **Release** sends it to the agent, **Discard** drops it; with several, **Release all** and **Discard all**. `poll` and `feedback` skip held notes. Max 200 held notes per device; more are refused.
 - **Auto:** notes go to the agent without approval.
-- **Author:** `poll` and `feedback` show `from: <name>` on a teammate's note; yours have no `from`. Each note records its device; the hub Notes view filters by name, `/notes?device=<id>` by device.
-- **Reviewers can** read the page and conversation, add notes and edit text in place (Edit mode). They cannot archive, export, share, or release held notes. The hub is never theirs. Their review page, and the link and access-request pages before it, follow their browser's light or dark setting.
+- **Author:** `poll` and `feedback` show `from: <name>` on a teammate's note; yours have no `from`. Each note records its device.
+- **Reviewers can** read the page and conversation, add notes and edit text in place (Edit mode). They cannot archive, export, share, or release held notes. The home page is never theirs, and nothing they get says which agent chat made a page. Their review page, and the link and access-request pages before it, follow their browser's light or dark setting.
 - **Revoke** (`share revoke <name|id>`): immediate. Open pages close their stream and say why; the cookie stops working. Revoking an unopened link kills it. A name revokes every live link and device with that name.
 
 `share list` shows, per link: what it reaches, mode, kind, created, expiry (`--links` adds the link). Per device: what it reaches, mode, joined, last seen and from which address.
@@ -83,7 +83,7 @@ austere-axi share revoke ana@example.com                       # by name (defaul
 
 > Traffic on this network is not encrypted. Others on the same network could read pages, notes and reviewers' access. Use it on a network you trust, or use Tailscale or HTTPS.
 
-- Reviewers only. Owner sign-in (`?login=`), the owner key link (`?key=`), the owner cookie, the hub, Settings and `/api/*` answer 403: "The owner does not sign in over the local network". An owner cookie sent there is cleared.
+- Reviewers only. Owner sign-in (`?login=`), the owner key link (`?key=`), the owner cookie, the home page, Settings and `/api/*` answer 403: "The owner does not sign in over the local network". An owner cookie sent there is cleared.
 - No owner-key link points at it; teammates' links do when nothing else reaches the server.
 - Reviewers there are known by device cookie only; Tailscale names nobody.
 
@@ -110,7 +110,7 @@ Whoever opens a link first becomes that device. Send each link to one person ove
 
 ## Settings › People and access routes (owner only)
 
-[Settings](hub.md#settings) shows all of this. Owner cookie, same-origin only; devices never. A share or approval without `auto` uses the owner's default (`share default hold|auto`, Settings › Review defaults; hold unless changed).
+[Settings](hub.md#settings) shows all of this. Owner cookie, same-origin only; devices never. A share or approval without `auto` uses the owner's default (`share default hold|auto`, Settings › People and access; hold unless changed).
 
 | Route | Does |
 |---|---|
@@ -120,7 +120,7 @@ Whoever opens a link first becomes that device. Send each link to one person ove
 | `POST /hub/api/people/<id>/revoke` | revoke it |
 | `POST /hub/api/people/share` `{ page, name, scope?, project?, auto?, expiresAt? }` | New link for the page with copy id `page`, as `share`; returns the link |
 | `POST /hub/api/people/<id>/single-use` `[{ expiresAt }]` | replace an old-style link with a fresh single-use link; old URL and cookie stop working |
-| `GET /hub/api/people/requests` | `{ waiting, blocked, switch }`: waiting (oldest first; the sidebar count is `waiting.length`) and blocked requests, each with `id`, `name`, `status`, `page`, `file`, `project`, `addr`, `host`, `userAgent`, `browser`, `verifiedLogin`, `tailscaleDevice`, `createdAt`, `decidedAt`; `switch: { all, projects: [{ id, name, on }] }`, `projects` listing only those whose own setting differs from `all` |
+| `GET /hub/api/people/requests` | `{ waiting, blocked, switch }`: waiting (oldest first; the number on the Settings link is `waiting.length`) and blocked requests, each with `id`, `name`, `status`, `page`, `file`, `project`, `addr`, `host`, `userAgent`, `browser`, `verifiedLogin`, `tailscaleDevice`, `createdAt`, `decidedAt`; `switch: { all, projects: [{ id, name, on }] }`, `projects` listing only those whose own setting differs from `all` |
 | `POST /hub/api/people/requests/switch` `{ on, project? }` | no `project`: every page, clearing project settings; with `project` (id or name): that project's setting. Returns `switch` |
 | `POST /hub/api/people/requests/<id>/approve` `[{ scope: "page" \| "project" \| "all", project?, auto, name }]` | admit that browser; scope relative to the asking page (default page); `name` replaces the typed one. 409 if that name already has that scope. Returns `{ request, device }` |
 | `POST /hub/api/people/requests/<id>/deny`, `/block` | refuse; a blocked browser cannot ask again |

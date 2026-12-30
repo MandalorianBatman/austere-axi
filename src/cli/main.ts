@@ -459,7 +459,7 @@ const COMMANDS: Record<string, CommandSpec> = {
     usage:
       "hub [list|notes|open|reindex] [words] [--project p] [--archived] [--all] [--unanswered] [--limit n]",
     summary:
-      "the owner's home page: an inbox of what needs you, every page by project (one entry per page, a copy per worktree), every note, search over pages and their parts",
+      "the owner's home page: one list of every page (what needs them first, then what waits for an agent, then the rest by day) with the chat that wrote each, and search. `list` and `notes` print the pages (one entry per page, a copy per worktree) and every note",
     flags: {
       project:
         "only pages or notes from this project: a name, an id, or a folder inside one of its roots (list, notes)",
@@ -2559,7 +2559,7 @@ function archivedOut(file: string, abs: string, plan: ArchivePlan): Printed {
 }
 
 /**
- * `archive` and `unarchive`: put a page away from the hub's lists and stop it taking notes, or bring it back.
+ * `archive` and `unarchive`: put a page away from the list and stop it taking notes, or bring it back.
  * Works on a file that is gone too. A running server holds the page in memory, so it makes the change.
  * `archive` takes one copy of the page (`--every-copy`: each one) and names the copies that stay open.
  * `archive --missing` does it for every copy whose file is gone.
@@ -2936,7 +2936,7 @@ function notesMode(flags: Flags): boolean | undefined {
   return flags.auto ? true : flags.hold ? false : undefined;
 }
 
-/** `share default [hold|auto]`: where a new reviewer's notes go unless a share says (Settings → Review defaults in the hub). */
+/** `share default [hold|auto]`: where a new reviewer's notes go unless a share says (Settings → People and access). */
 async function shareDefault(args: string[]): Promise<void> {
   const [mode] = args;
   if (mode !== undefined && mode !== "hold" && mode !== "auto")

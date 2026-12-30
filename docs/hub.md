@@ -1,10 +1,10 @@
-# Hub
+# Home page (the hub)
 
-The hub is the home page over `~/.austere-axi/hub.db` (SQLite): every page you open for review, `check` or `patch`, and its notes. It has no on/off switch; it is there whenever the server runs. The server starts when needed and stops after 30 idle minutes (to keep it running, see [Always on](#always-on)).
+The home page is one list of every page you open for review. It says what needs you, which agent chat made each page, and how to open that chat again. Behind it is `~/.austere-axi/hub.db` (SQLite), which commands call the hub: every page you open, `check` or `patch`, and its notes. It has no on/off switch; it is there whenever the server runs. The server starts when needed and stops after 30 idle minutes (to keep it running, see [Always on](#always-on)).
 
 ```sh
-austere-axi hub open    # http://127.0.0.1:4388/, signed in: inbox, projects, pages, search, settings
-austere-axi hub list    # the same, for an agent: [words] [--project p] [--archived] [--all] [--limit n]
+austere-axi hub open    # http://127.0.0.1:4388/, signed in: the list, search, settings
+austere-axi hub list    # the same pages, for an agent: [words] [--project p] [--archived] [--all] [--limit n]
 austere-axi hub notes   # every note, for an agent: [words] [--project p] [--unanswered] [--limit n]
 ```
 
@@ -12,99 +12,95 @@ austere-axi hub notes   # every note, for an agent: [words] [--project p] [--una
 - `hub open` starts a browser unless `AUSTERE_AXI_NO_OPEN=1` (a machine with no screen); then it prints the url and how to sign in.
 - `hub on`, `hub off` and `hub status` exit 2 and point at `hub open`.
 
-## Views
+## The list
 
-**Sidebar**, top to bottom:
+Pages come in three parts, newest change first in each:
 
-- **Top row:** the name (its tooltip is the version), the sun or moon that switches the theme (see [Appearance](#settings)), and the button that folds the sidebar.
-- **Search** (see below).
-- **Inbox:** the first 10 pages of the Inbox view (needs you, then waiting on the agent, then quiet), each row with a status icon (filled circle: needs you; half circle: waiting on the agent; hollow: quiet), the title, an accent dot for a version you have not opened, and the time since its last activity. Hover the icon for the reason. The header counts the pages that need you; "Show N more" opens the Inbox view; the header's archive button opens Pages → Archived.
-- **Projects:** each project with the count of its open pages; clicking one narrows the view to it. Its open pages show in the same rows, 5 at first, then "Load more" for the next 5. Projects with no open page are left out; "All N projects" ends the list and opens Pages.
-- **All pages**, with the number of pages open for review: opens Pages.
-- **Settings**, in a footer that stays in view while the lists scroll, with the count of people waiting for access.
+1. **Needs you.** The row says why:
+   - **Asks you something:** the page has a form, or a button that answers the agent, and you have not answered since the page last changed.
+   - **2 notes to release:** a teammate's notes wait for you.
+   - **New:** you have not opened it yet.
+   - **Changed:** the agent changed it since you last had it open.
+2. **Waiting for an agent.** Your notes no agent has answered: **unanswered**, or **with an agent** when one is listening.
+3. **Everything else**, under the day it last changed.
 
-A project's chevron folds it, and the Inbox and Projects headers fold their sections; the hub remembers each fold in the browser. Notes has no sidebar link or tab (open it with `/?view=notes`). Under 768 px the sidebar is a drawer; on a phone a tab bar at the foot holds Inbox, Pages and Settings.
+After an update from 0.46.0 or older, only the pages it listed under "Needs you" start there; the others move up when they next change.
 
-**Moving a page:** drag any page row (Inbox, Pages, search, a sidebar row) onto a project in the sidebar, or choose Move to project… in its ⋯ menu (on a review page, also **Move** beside the panel's Project). The project lights up under the page (not the one it is already in, which is no move); a toast (on a review page, the banner) says where the page went and offers Undo.
+Each row has:
 
-**Page menu (⋯):** every page has one menu, the same on a sidebar row, a list row and in the review page's top bar. On a row, hovering swaps the time for ⋯ (on a narrow screen it is always there); a right-click (or the Menu key) opens it too. It lists only what applies, in this order:
+- **The page**, by its title. It opens the review page.
+- **The chat that wrote it:** its title, the agent and the folder it started in. Click the title to see every page of that chat; **Chat: … ×** above the list takes the filter off. When several chats worked on a page, the last one that wrote it is shown. A page no known chat wrote says "Unknown chat".
+- **Its project**, and when it last changed: a new version, a note or a reply. Opening a page or a `check` that finds nothing new is no change.
+- **Reopen chat** copies the command that opens the chat again, in the folder it started in. Paste it in a terminal; austere runs nothing itself. The button is there only while the chat's own file and folder still are. [Agent sessions](cli.md#agent-sessions) says which agents it works for.
+- **⋯**, the page's menu, in this order; only what applies is shown:
+  - **Open**, **Open a copy** (the page in another worktree), **Copy link**, **Share…** (opens the page at its Share section).
+  - **Move to project…**: every project and "No project"; the page's own is checked.
+  - **Archive**: puts the page away; its notes are kept.
 
-- **Open**, **Open a copy** (the page has copies in other worktrees), **Copy link**.
-- **Share…**: opens the review page at its Share section: links for teammates, and **Download**, the page as one file to send to anyone.
-- **Move to project…**: a submenu of every project and "No project"; the page's own project is checked. **Copy file path**.
-- **Archive**: a toast (or the review page's banner) offers Undo. In Pages → Archived it is **Unarchive**, and Share… is left out.
+Moving and archiving offer **Undo**. **Archived**, above the list, shows the pages put away; **Unarchive** in the menu brings one back. When pages have files that are gone, the foot of the list offers to archive them all.
 
-All of these are the owner's. The review page's ⋯ has the same items without Open (Copy link reads **Copy review link**, Archive **Archive page**; an archived page has **Unarchive page**), then that page's own commands: Go to page…, Next page with unanswered notes, Copy agent prompt, History…, Reload page and Download standalone HTML. A reviewer's ⋯ has only Reload page.
+**Project** above the list shows one project's pages, or the pages with none. Filters are in the address (`/?project=<id>`, `/?chat=<id>`, `/?archived=1`), so back and bookmarks work. The addresses of the screens older versions had (`/pages`, `/notes`, `/inbox`, `/projects`) lead to the list.
 
-**The views:**
+### Search
 
-- **Inbox** (shown first time; then the last view used): pages open for review, newest activity first, in three groups:
-  - **Needs you:** the agent changed the page since you last had it open (`Changed since you looked: 2 revisions`; a page never opened in a browser is not "changed"), or a reviewer's notes wait for release.
-  - **Waiting on agent:** unanswered notes, with who takes them:
-    - **an agent is listening** (a `poll` covers the page);
-    - **nobody is taking them**.
-  - **Quiet:** the rest.
-  - A row shows the status icon (hover for the reason), the title (opens the page; hover for the file path), the unseen dot, the project, and copies, `missing`, `archived`, `checked` or `agent listening` when they apply. At the right: the next step (**Review changes** or **Open held notes**), **Archive** (an icon, on hover) and the last activity. Under it, one line: the newest note (who · what), and why the page is in its group. **Archive** puts every open copy away (notes kept); **Undo** right after restores exactly those copies. The row's ⋯ menu shows on hover, or on a right-click.
-- **Pages:** one list, newest activity first, no grouping by project. A row shows the status icon (hover for the reason), the title (hover for the file path), the unseen dot, the number of unanswered notes when there are any, the project in muted text (it filters the list to that project), the time, and **⋯** on hover (right-click works too). **Open** (open for review, not archived), **Everything** and **Archived** show their counts; an empty view names the non-empty ones. In **Archived**, the menu's **Unarchive** brings a page back.
-- **Notes:** every note, newest first, with project and copy; search, status (unanswered, answered) and author filters. Authors are you and each reviewer. `/notes` (and its old links with filters) opens this view.
-- **Settings:** see [Settings](#settings).
+**Ctrl+K** (**⌘K**), or the search button at the top, on the list and on every review page (there also inside the page and the composer, and **Go to page…** in `⋯`). One search finds:
 
-**Search** (top of sidebar, **Ctrl+K** / **⌘K**; under 768 px, the search button in the top bar) finds pages by title, path or project, and **parts**: statements whose text matches (the `find` index). A part opens its page with that part outlined.
+- **pages** by title, path, project or the name of their chat;
+- **text inside pages**: the page opens with that part outlined.
 
-Every view and filter is in the address (`/?view=pages&project=shop`), so back and bookmarks work.
+Before you type it lists the pages you opened lately.
 
 ### From a review page
 
-Owner only; a reviewer's page has none of this. Your review pages are part of the hub's app: `/s/<id>` opens the app at that page, and opening another page (from the hub, the sidebar or the quick switcher) swaps only the page, without a reload. A reviewer opening the same address gets the review page alone.
+Owner only; a reviewer's page has none of this. The list and your review pages are one app: `/s/<id>` opens it at that page, and going to another page swaps only the page, without a reload. A reviewer opening the same address gets the review page alone.
 
-- **Breadcrumb** (**project ›** title): back to the hub, filtered to that project. A page with no project shows only its title, and so does a phone. A page's other copies are in `⋯` → **Open a copy**.
-- **Quick switcher:** **Ctrl+K** (**⌘K**; anywhere, including the composer and the page) or **Go to page…** in `⋯`. Recent pages first, then type to find pages and parts; **Open the hub** at its foot.
-- **Next page with unanswered notes** (`⋯`): the next inbox page with unanswered notes, at the copy that has them.
-- **Projects sidebar** beside the page: the hub's sidebar (search, Inbox, Projects, All pages, Settings) with this page marked; click a row to open another page. Its rows have the same ⋯ menu; dragging a row onto a project works on the hub only. Fold it with the button in its header, open it with the button in the top bar, or press **Ctrl+B** (**⌘B**; the page too). Starts open at 1100 px and wider, as on the hub; the choice is kept in the browser and shared with the hub. Narrower, it opens over the page.
+- **←** at the left of the top bar goes back to the list. The **project ›** before the title goes to that project's pages (not on a phone).
+- **Chat** in the panel names the chat and copies its command, as the list does.
+- **⋯** has the row's items without Open (Copy link reads **Copy review link**, Archive **Archive page**), **Copy file path**, then the page's own: Go to page…, Next page with unanswered notes, Copy agent prompt, History…, Reload page and Download standalone HTML. A reviewer's ⋯ has only Reload page.
+- **Move** beside the panel's Project does the same as Move to project….
 
 ### While you are not looking
 
-The hub keeps itself current: a few seconds after an agent opens or changes a page or a note arrives, the lists show it, with no reload.
+The list keeps itself current: a few seconds after an agent opens or changes a page or a note arrives, it shows it, with no reload.
 
-- **The count.** The tab's title starts with the number of pages that need you, the same number as beside Inbox: `(2) Inbox · austere-axi hub`. On a review page too: `(2) Checkout plan · austere`.
+- **The count.** The tab's title starts with the number of pages under "Needs you": `(2) Pages · austere-axi`. On a review page too: `(2) Checkout plan · austere`.
 - **Notifications**, off until you switch them on: **Settings → Notifications → Notify me when a page needs me**. The browser asks for its permission from that switch and from nowhere else.
   - One notification when a page starts to need you, or needs you for something more (the agent changed it since you looked, or a note is held for you); not one per note, and none when one of those goes away and another stays. A click opens the page.
-  - None when the hub first loads, for a change you made yourself (an Undo that brings a page back, say), or for the page you are looking at.
-  - The switch is this browser's, as the permission is: another browser, or the hub at another address, starts off. A browser has notifications only for this computer's own address (`http://127.0.0.1:4388`, `localhost`) or over HTTPS, so not at a Tailscale or local-network address over plain HTTP.
-- **A window of its own.** In Chrome or Edge, open the hub at this computer's own address, then choose **Install austere-axi hub** in the browser's menu (Chrome lists it under Cast, save and share; Edge under Apps). The hub opens in its own window, review pages open inside it, and its icon in the taskbar or dock carries the count.
+  - None when the list first loads, for a change you made yourself (an Undo that brings a page back, say), or for the page you are looking at.
+  - The switch is this browser's, as the permission is: another browser, or austere at another address, starts off. A browser has notifications only for this computer's own address (`http://127.0.0.1:4388`, `localhost`) or over HTTPS, so not at a Tailscale or local-network address over plain HTTP.
+- **A window of its own.** In Chrome or Edge, open the list at this computer's own address, then choose **Install austere-axi hub** in the browser's menu (Chrome lists it under Cast, save and share; Edge under Apps). It opens in its own window, review pages open inside it, and its icon in the taskbar or dock carries the count.
   - The window cannot start a stopped server. Without a service the server stops after 30 idle minutes, and the window then shows the browser's "can't reach this page". Install the service too: `austere-axi server install` ([Always on](#always-on)).
   - The app belongs to the address it was installed from. A server on another port is another app.
   - As with notifications, a browser installs it only from `http://127.0.0.1:4388` or `localhost`, or over HTTPS.
 
 How it works: while a tab or the window is open, the app asks `GET /hub/api/pulse` every 5 seconds (`AUSTERE_AXI_PULSE_MS`; `0` turns it off) and reads its lists again when the answer's `tick` has moved. The tick moves when `hub.db` is written, by the server or by a command that writes it without the server (`check`, `patch`), and when the server restarts. The answer's `run` moves only when the server restarts.
 
-- Asking is not use: a tab left open does not keep an idle server up. Reading the lists after a change is use, as any read of the hub is.
-- The sidebar and the open view follow, except Settings: it is read when you open it, after a change you make there and when the server restarts (its version and the service's line are then another server's), so nothing moves under a form you are filling in. The count of people waiting for access, on the gear, does follow.
+- Asking is not use: a tab left open does not keep an idle server up. Reading the list after a change is use, as any read of it is.
+- The list follows; Settings does not: it is read when you open it, after a change you make there and when the server restarts (its version and the service's line are then another server's), so nothing moves under a form you are filling in. The count of people waiting for access, on the Settings link, does follow.
 - A read of the lists that fails is tried again at the next answer, then after 2, 4, 8, 16 and 32 more: six tries, so a change is shown late, not lost. After them the lists are read at the next change, or when you come back to the tab. A read that works ends the failure: the next one has its six tries again.
 - A hidden tab asks less often, as the browser slows its timers (Chrome: about once a minute after five minutes in the background), so the count and a notification can come up to a minute late. A minimised window of the installed app is slowed the same way.
 - While the server is stopped the app asks less and less often, up to once a minute, and reads the lists again when the server is back.
 
 ### Settings
 
-**Settings** (`/?view=settings`) is the owner's page for this local server. Its sidebar count (on the gear in the footer) is the people waiting for access. Every setting but Notifications and Appearance has a terminal form, named on the page; commands that run things (`server install`) stay at a terminal.
+**Settings** (`/?view=settings`) is the owner's page for this local server. The number on its link is the people waiting for access. Every setting but Notifications and Theme has a terminal form; commands that run things (`server install`) stay at a terminal.
 
 | Section | What it does | Terminal |
 |---|---|---|
-| **People and access** | Waiting requests: **Approve** asks what they reach (this page, its project, or every page) and where their notes go (held or sent to the agent); **Deny**; **Block** in the request's `⋯`. Where browsers without a link may ask (every page or per project; a project's own choice wins). **New link** for a page, its project or every page (as **New link** in a review page's Share section). Unopened links: **Copy link**, **Cancel link**, **Make single-use** (old-style links). Devices: how they got in, reach, where notes go, last seen (time, address), **Notes by**, new reach, **Rename**, **Revoke**. See [Team review](team-review.md). | `share`, `share list\|revoke`, `share requests`, `share approve\|deny\|block` |
+| **People and access** | Waiting requests: **Approve** asks what they reach (this page, its project, or every page) and where their notes go (held or sent to the agent); **Deny**; **Block** in the request's `⋯`. Unopened links: **Copy link**, **Cancel link**, **Make single-use** (old-style links). Devices: how they got in, reach, where notes go, last seen (time, address), new reach, **Rename**, **Revoke**. Where browsers without a link may ask (every page, or **One project at a time**; a project's own choice wins). Where a new reviewer's notes go unless a share or approval says otherwise: **Hold notes for me** (default) or **Send notes straight to the agent**; existing reviewers keep theirs. A new link is made on the page itself, in its Share section. See [Team review](team-review.md). | `share`, `share list\|revoke`, `share requests`, `share approve\|deny\|block`, `share default hold\|auto` |
 | **Network** | Addresses the server answers on (this computer, Tailscale, local network, one added at a terminal); the address to share and what set it; whether the server stays on (service, started to stay on, or stops after 30 idle minutes). **Names from Tailscale:** whether Tailscale names reviewers and lets a Tailscale login in without a link. **Local network:** switch, off by default, to also listen on one local-network address, for reviewers only; turning it on asks first, warns traffic is not encrypted, and picks the address. See [Team review](team-review.md#who-is-this-reviewer). | `server install`, `share tailscale`, `server lan` |
-| **Review defaults** | Where a new reviewer's notes go unless a share or approval says otherwise: **Hold notes for me** (default) or **Send notes straight to the agent**. Existing reviewers keep theirs. **On pages now:** who has which page open. | `share default hold\|auto`; `share --hold\|--auto` per share |
-| **Projects** | Each project's folders and open-page count, **Rename**, **Merge into** an older project of the same repository, **Forget** a folder (offered when a project has several folders or one is gone; a gone folder's pages are archived, notes kept), **Archive missing pages** (shown when a page's file is gone). | `project rename\|merge\|forget-root`, `archive --missing` |
-| **Notifications** | **Notify me when a page needs me:** off by default; this browser's own switch and permission. Under it, how to install the hub as a window of its own. See [While you are not looking](#while-you-are-not-looking). | none: kept in the browser |
-| **Appearance** | **Theme:** **System** (default: light or dark as the computer is set, and it switches when the computer does), **Dark** or **Light**, for the hub and your own review pages, and the pages inside them (a third-party pack's own colours stay as it sets them). It shows as you pick it. The sun or moon beside the sidebar's fold button switches between Light and Dark in one click and keeps it the same way. Reviewers' browsers follow their own system setting. | none: a look, not a behaviour |
-| **About** | Version, state folder, port; a note when the terminal's austere-axi is newer than the server. | `server restart` |
+| **Notifications** | **Notify me when a page needs me:** off by default; this browser's own switch and permission. Under it, how to install austere as a window of its own. See [While you are not looking](#while-you-are-not-looking). | none: kept in the browser |
+| **Theme** | **System** (default: light or dark as the computer is set, and it switches when the computer does), **Dark** or **Light**, for the list and your own review pages, and the pages inside them (a third-party pack's own colours stay as it sets them). It shows as you pick it. Reviewers' browsers follow their own system setting. | none: a look, not a behaviour |
 
-Routes: reads `/hub/api/settings`, `/hub/api/people`, `/hub/api/people/requests`; changes via `POST /hub/api/settings/review`, `/hub/api/settings/network` (`server lan`), `/hub/api/settings/appearance` (`{theme: "system" | "dark" | "light"}`; `appearance.theme` in the read), `/hub/api/people/…`, `/hub/api/projects/…`.
+The foot has the version and the data folder, and a note when the terminal's austere-axi is newer than the server (`server restart` updates it). Projects are renamed, merged and given folders at the terminal: [`project`](#projects-and-copies).
 
-### What the hub sends
+Routes: reads `/hub/api/settings`, `/hub/api/people`, `/hub/api/people/requests`; changes via `POST /hub/api/settings/review`, `/hub/api/settings/network` (`server lan`), `/hub/api/settings/appearance` (`{theme: "system" | "dark" | "light"}`; `appearance.theme` in the read), `/hub/api/people/…`.
 
-The hub is an app over `/hub/api/` (`projects`, `pages`, `inbox`, `sidebar`, `sidebar/project/<id>?after=`, `search`, `page/<copy id>`, `notes`, `page/<copy id>/archive|unarchive`, `page/<copy id>/move`, `pulse`). Every hub route needs the owner's cookie from the same site: loopback alone, a reviewer's device, another site's page, or a host not on the allowlist get 403.
+### What the home page sends
 
-`GET /manifest.webmanifest` is what makes the hub installable: the app's name, `display: standalone`, a start at `/` and two icons. A browser asks for it without the cookie, so it needs none; only the owner's documents link it, and it names nothing but the app. On the local-network listener it answers 403, as every owner route does.
+It is an app over `/hub/api/` (`pages?view=open|archived`, `search?q=`, `page/<copy id>`, `page/<copy id>/archive|unarchive`, `page/<copy id>/move`, `archive-missing`, `pulse`, and Settings' routes). Every one needs the owner's cookie from the same site: loopback alone, a reviewer's device, another site's page, or a host not on the allowlist get 403. The chat's name, folder and command are in these answers only; nothing a reviewer's browser gets carries them.
+
+`GET /manifest.webmanifest` is what makes the home page installable: the app's name, `display: standalone`, a start at `/` and two icons. A browser asks for it without the cookie, so it needs none; only the owner's documents link it, and it names nothing but the app. On the local-network listener it answers 403, as every owner route does.
 
 A page opened inside the app gets what it starts with from `GET /s/<copy id>/boot`: `{boot}` with the copy's id, title, file path, the address of its frame, and a `stamp` of the file when the page runs no code of its own. `?preload=1` (a pointer resting on a link: the app then draws a stamped page's frame out of sight, so a click shows it at once) changes nothing. It answers the owner only, from the same site: a browser holding a reviewer's device cookie is that reviewer there, even beside the owner's cookie, and gets 403 `owner only`. A copy the hub knows but no review holds yet opens as **Open** opens it; one whose file is gone answers 410 `{missing: true}`.
 
@@ -124,13 +120,13 @@ A project is a name plus root folders. A page is a path inside a root, so one fi
    - A submodule or any other `.git` file is its own project.
    - A worktree moved by hand is its own project until `git worktree repair`; if a page was already opened from the moved folder, also run `austere-axi project forget-root <folder>` once after the repair.
    - Inside a root you assigned (`project add`), the repository or worktree joins that root's project; page paths start with the repository folder (`shop/docs/plan.html`), so repositories there stay apart and its worktrees, wherever they are, share its pages.
-3. **No project.** Neither the folder the command ran in nor the page's own folder becomes a project. A page outside every root and repository has no project: the hub lists it in the inbox and Pages, never under Projects, and its hub routes report `project` as `null`. Its page is its file's absolute path. Run `project add <folder>` to give such pages a project; upgrading the hub database removes the folder projects older versions made on their own (the pages keep their notes and history).
+3. **No project.** Neither the folder the command ran in nor the page's own folder becomes a project. A page outside every root and repository has no project: its page is its file's absolute path. The list then files it under the repository the chat that wrote it started in, for you to find it by; that gives no teammate access to it (`--project` shares follow the rules above). With no such chat either, or a repository in the temporary folder, the list says "No project". Run `project add <folder>` to give such pages a project; upgrading the hub database removes the folder projects older versions made on their own (the pages keep their notes and history).
 
 A bare `poll` or `feedback` finds its project from its working folder the same way (a repository or an assigned root).
 
-**Naming:** a new project takes the repository's name from the `origin` `url` in its `config` (`…/austere-axi.git` → `austere-axi`), also for bare repositories and their worktrees. No origin: the folder name without `.git` (a `.bare` folder: its parent's). A taken name gets the parent folder added: `shop (work)`. Settings › Projects and `project list` show the main root first: an assigned root, else the repository, else a worktree; the first stored of a kind.
+**Naming:** a new project takes the repository's name from the `origin` `url` in its `config` (`…/austere-axi.git` → `austere-axi`), also for bare repositories and their worktrees. No origin: the folder name without `.git` (a `.bare` folder: its parent's). A taken name gets the parent folder added: `shop (work)`. `project list` shows the main root first: an assigned root, else the repository, else a worktree; the first stored of a kind.
 
-**Two clones** of one origin that git does not tie together stay two projects. The newer one says so in the hub and `project list`: `same repository as project austere-axi: austere-axi project merge austere-axi <id>`. Nothing is merged automatically.
+**Two clones** of one origin that git does not tie together stay two projects. The newer one says so in `project list`: `same repository as project austere-axi: austere-axi project merge austere-axi <id>`. Nothing is merged automatically.
 
 **Moving a page.** The owner can put a page in another project, or in "No project", with `POST /hub/api/page/<copy id>/move` (`{move: {project: <id> | null}}`; `{move: null}` removes the move). The move belongs to the page, so every copy goes with it, the page keeps its notes and history, and opening any copy files it there instead of by the rules above. "No project" is a move; no move at all means the rules decide. The answer holds `previous`; sending it back as `{move: previous}` is Undo. The move follows the page when its id changes (`project add`, `forget-root`, `project merge`; a merge repoints moves to the project that stays). Limits: a move to a project that was deleted (other than by a merge) is ignored, and removing a move files the copies by the rules, so a copy whose folder is gone keeps its project.
 
@@ -149,17 +145,17 @@ austere-axi project forget-root ~/gone/repo --drop  # a gone root: its pages are
 - `project add` takes the pages under the new root, those with no project included. It refuses a folder inside or around another project's root (naming it; use `project merge`), and `/`, the temp folder, and home or any folder holding it. If it would take roots or pages from other projects, it lists each (name, id, pages, roots) and changes nothing until rerun with `--yes`.
 - Names are never empty and never look like an id (12 hex characters). When two projects share a name, the error lists each one's id and main root.
 - `forget-root` reports where pages went (`went:` each project, root, page count). A folder with a `.git` becomes a root of a new project at once (`status: found again`; the note gives the `project merge` to join back). Pages nothing else holds lose their project (`unfiled:` counts them). A gone root holding pages needs `--drop`: its copies are archived (notes kept, shown by `hub list --archived`) and stay in their project.
-- `--project` (on `poll`, `feedback`, `hub list`, `hub notes`) and the hub's project link take a name, an id, or any folder a root holds.
+- `--project` (on `poll`, `feedback`, `hub list`, `hub notes`) take a name, an id, or any folder a root holds.
 
 ## What the lists leave out
 
-- Pages only `check`ed or `patch`ed, never opened for review: `hub list --all` or **Everything** shows them.
+- Pages only `check`ed or `patch`ed, never opened for review: `hub list --all` shows them.
 - Archived pages. `austere-axi archive <file>` puts a page away (stops taking notes, notes kept); `unarchive <file>` brings it back; `hub list --archived` shows them. Archive is per copy: other copies keep the row (without the archived copy's notes in counts); `--every-copy` archives all.
-- Nothing else: a page whose file is gone stays listed, marked `missing`, with its notes. The title opens a copy that still exists; **Open a copy** in the row's ⋯ menu lists the other copies whose files exist.
+- Nothing else: a page whose file is gone stays listed, marked `missing`, with its notes. It has the status "File is gone" when no copy is left. The title opens a copy that still exists; **Open a copy** in the row's ⋯ menu lists the other copies whose files exist.
 
 ## A copy whose file is gone
 
-A `missing` copy's link (the title of a page whose every copy is gone, or a note's link in Notes) opens a page (status 410) with the path, the copy's notes and **Archive this copy** (leaves the lists, keeps notes). CLI:
+A `missing` copy's link (the title of a page whose every copy is gone) opens a page (status 410) with the path, the copy's notes and **Archive this copy** (leaves the lists, keeps notes). CLI:
 
 - `archive <file>`: one copy.
 - `archive --missing [--project p]`: every copy open for review whose file is gone (e.g. a deleted worktree).
@@ -232,7 +228,7 @@ austere-axi server uninstall    # stop it and remove the unit
 - `austere-axi stop` stops the server; the next command that needs one starts the service again. `server uninstall` removes the service for good.
 - A server started any other way is replaced by a newer CLI, which says so on stderr (`replaced server 0.11.0 (pid N) with 0.12.0 from <path>`) and starts the new one where the old one listened, with `--persist` if it had it and the old one's `AUSTERE_AXI_LINK_URL`, `AUSTERE_AXI_LINK_HOST` and `AUSTERE_AXI_ALLOWED_HOSTS`. `AUSTERE_AXI_PERSIST=1` equals `--persist`.
 - While a non-service server holds the service's port, the service cannot start; `server status` and every command say: ``the service cannot start: pid N holds port P and was not started by the service. Run `austere-axi stop`.`` The unit stops trying after 5 failed starts in 2 minutes (`failed` in `systemctl --user status`); after `austere-axi stop`, the next CLI command resets and starts it.
-- Health checks do not count as use: an ordinary server still idles out while probed. Nor does an open hub tab's pulse ([While you are not looking](#while-you-are-not-looking)).
+- Health checks do not count as use: an ordinary server still idles out while probed. Nor does an open tab's pulse ([While you are not looking](#while-you-are-not-looking)).
 
 ### Tailscale
 

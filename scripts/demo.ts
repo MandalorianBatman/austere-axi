@@ -10,17 +10,16 @@
 // Everything on screen is the real thing: the real server, the real CLI
 // (dist/cli.mjs) and the real review page driven by Playwright. The terminal pane
 // is a small HTML terminal that prints what those CLI commands actually returned.
-// The page lives in a git checkout (`auth-service`), beside three pages opened off
-// screen, so the projects sidebar shows projects and an Inbox as it does in use.
+// The page lives in a git checkout (`auth-service`), and a made-up Claude Code chat writes it, so the
+// panel shows a project and a chat as it does in use.
 //
 // Outputs (default docs/): demo.gif (< 5 MB; its first frame is the finished review), demo.mp4, demo.webm.
 // Needs: Chrome or CHROME_PATH (as `npm run shot`), ffmpeg and git on PATH, `npm run build`.
-// A run takes a minute or two and does not touch ~/.austere-axi (state is a temp dir).
+// A run takes a minute or two and does not touch ~/.austere-axi (state is a scratch dir in .dev/).
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import net from "node:net";
 import type { AddressInfo } from "node:net";
-import os from "node:os";
 import path from "node:path";
 import { launchBrowser } from "./lib/browser.ts";
 import { FONTS_CSS, PAGE, PATCH, THEME_CSS } from "./lib/demo-page.ts";
@@ -51,12 +50,11 @@ const value = (name: string, fallback: string): string => {
   return i >= 0 && args[i + 1] && !args[i + 1].startsWith("--") ? args[i + 1] : fallback;
 };
 const OUT = path.resolve(ROOT, value("out", "docs"));
-const W = 1706;
+const W = 1480;
 const H = 720;
-// The review page as a laptop browser shows it: the projects sidebar is open from 1100px, and at
-// 1296 the artifact frame beside it and the panel is 648px wide, so the note box opens beside the
-// part (under 640 it is a bottom sheet) and the diagram runs left to right.
-const REVIEW_W = 1296;
+// The review page as a laptop browser shows it: at 1070 the artifact frame beside the panel is over 640px
+// wide, so the note box opens beside the part (under 640 it is a bottom sheet) and the diagram runs left to right.
+const REVIEW_W = 1070;
 const TERM_W = W - REVIEW_W;
 // Terminal columns: 12.5px JetBrains Mono advances 7.5px; the card is 8px in from the edge, with a
 // 1px border and 14px of padding each side.
@@ -97,26 +95,6 @@ const NOTES = [
   { target: { node: "pg" }, text: "Add a read replica for failover" },
 ];
 const REPLY = "Effort is 3 days; Postgres now has a replica.";
-/** Pages opened before the recording, so the sidebar is not empty: [project folder, file, title, text]. */
-const OTHER_PAGES = [
-  ["web-app", "checkout.html", "Checkout redesign", "One page checkout, guest first."],
-  [
-    "auth-service",
-    "login-outage.html",
-    "Login outage review",
-    "What failed on 12 Nov, and what changes.",
-  ],
-  ["auth-service", "rate-limits.html", "API rate limits", "Per-token limits for the public API."],
-] as const;
-const smallPage = (title: string, text: string): string => `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>${title}</title>
-<script src="https://cdn.jsdelivr.net/npm/austere-axi@0/dist/austere.js"></script></head>
-<body><script type="text/openui">
-root = Stack([intro], "column", "l")
-intro = Card([CardHeader("${title}"), MarkDownRenderer("${text}")])
-</script></body></html>
-`;
-
 // ── Isolated environment ────────────────────────────────────────────────────────
 const free = () =>
   new Promise<number>((resolve) => {
@@ -126,29 +104,50 @@ const free = () =>
       s.close(() => resolve(p));
     });
   });
-const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "austere-demo-"));
-// Each project is a git checkout: its folder's name is the project's name.
-const checkout = (name: string): string => {
-  const dir = path.join(TMP, name);
-  if (!fs.existsSync(dir)) {
-    fs.mkdirSync(dir);
-    spawnSync("git", ["init", "-q"], { cwd: dir });
-  }
-  return dir;
-};
-const WORK = checkout("auth-service");
+// Not in the system's temporary folder: a repository there is no project of the owner's.
+fs.mkdirSync(path.join(ROOT, ".dev"), { recursive: true });
+const TMP = fs.mkdtempSync(path.join(ROOT, ".dev", "demo-"));
+// A git checkout: its folder's name is the project's name.
+const WORK = path.join(TMP, "auth-service");
+fs.mkdirSync(WORK);
+spawnSync("git", ["init", "-q"], { cwd: WORK });
+// The chat the agent works in, as Claude Code keeps one: its folder and its title. Made up.
+const CHAT = "7a1c2f64-5d0e-4b8a-9c3f-2e6b8d904a17";
+const CHATS = path.join(TMP, "claude", "projects", "auth-service");
+fs.mkdirSync(CHATS, { recursive: true });
+fs.writeFileSync(
+  path.join(CHATS, `${CHAT}.jsonl`),
+  [
+    { type: "user", cwd: WORK, message: { role: "user", content: "Plan the session move" } },
+    { type: "custom-title", customTitle: "Move sessions to Postgres" },
+  ]
+    .map((line) => `${JSON.stringify(line)}\n`)
+    .join(""),
+);
 fs.writeFileSync(path.join(WORK, "plan.html"), PAGE);
 const PORT = await free();
-const ENV = {
+const ENV: NodeJS.ProcessEnv = {
   ...process.env,
+  CLAUDE_CODE_SESSION_ID: CHAT,
+  CLAUDE_CONFIG_DIR: path.join(TMP, "claude"),
   AUSTERE_AXI_STATE_DIR: path.join(TMP, "state"),
   AUSTERE_AXI_PORT: String(PORT),
   AUSTERE_AXI_NO_TAILSCALE: "1",
   AUSTERE_AXI_NO_OPEN: "1",
   OPENUI_TELEMETRY_DISABLED: "1",
 };
-const cli = (cliArgs: string[], input?: string, cwd = WORK) =>
-  spawnSync(process.execPath, [CLI, ...cliArgs], { cwd, env: ENV, encoding: "utf8", input });
+// Run from another agent's chat, the recording still shows the made-up one.
+for (const name of [
+  "PI_SESSION_ID",
+  "PI_SESSION_FILE",
+  "COPILOT_AGENT_SESSION_ID",
+  "OPENCODE_SESSION_ID",
+  "DSH_SESSION_ID",
+  "CODEX_THREAD_ID",
+])
+  delete ENV[name];
+const cli = (cliArgs: string[], input?: string) =>
+  spawnSync(process.execPath, [CLI, ...cliArgs], { cwd: WORK, env: ENV, encoding: "utf8", input });
 const startPoll = (extra: string[] = []) => {
   const child = spawn(process.execPath, [CLI, "poll", "plan.html", ...extra], {
     cwd: WORK,
@@ -354,13 +353,6 @@ try {
     // The theme is System by default; the recording stays dark.
     colorScheme: "dark",
   });
-  // Off screen: open the other pages, then this one (it tops the Inbox), and start the server.
-  for (const [project, file, title, text] of OTHER_PAGES) {
-    const dir = checkout(project);
-    fs.writeFileSync(path.join(dir, file), smallPage(title, text));
-    const r = cli([file, "--no-open"], undefined, dir);
-    if (r.status !== 0) throw new Error(`could not open ${file}: ${r.stdout}${r.stderr}`);
-  }
   // Reviews are owner-only (SameSite=Lax cookie). Sign this browser in with the single-use
   // link `austere-axi login` prints, as a reviewer's browser is, and serve the stage from the
   // server's own origin so the review iframe is same-site and carries the cookie.

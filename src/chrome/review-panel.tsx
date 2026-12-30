@@ -32,7 +32,7 @@ import {
   DropdownMenuTrigger,
 } from "@/chrome/ui/dropdown-menu";
 
-/** The sidebar's row for this page (the owner's): found by any of its copies. */
+/** The list's row for this page (the owner's): found by any of its copies. */
 export function useHere(): ShellPage | undefined {
   const pages = useSide((s) => s.pages);
   return OWNER
@@ -192,8 +192,10 @@ function ChatRow({ label, chat }: { label: string; chat: ChatSummary | null }): 
   const { resume } = chat;
   return (
     <Row label={label}>
-      <span className="prop-chat" title={`${name}\n${where}`}>
-        <span className="prop-text">{name}</span>
+      <span className="prop-chat" title={`${name}\n${where}\nShow the pages this chat wrote`}>
+        <a className="prop-text" href={`/?chat=${encodeURIComponent(chat.id)}`}>
+          {name}
+        </a>
         <span className="prop-text prop-muted">{where}</span>
       </span>
       {resume ? (
@@ -260,10 +262,10 @@ function Props({ here }: { here: ShellPage | undefined }): ReactElement {
       <Row label="Updated">
         {here ? (
           <time
-            dateTime={new Date(here.updated_at).toISOString()}
-            title={new Date(here.updated_at).toLocaleString()}
+            dateTime={new Date(here.changed_at).toISOString()}
+            title={new Date(here.changed_at).toLocaleString()}
           >
-            {ago(here.updated_at)}
+            {ago(here.changed_at)}
           </time>
         ) : (
           "…"

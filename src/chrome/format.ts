@@ -5,15 +5,25 @@ export function plural(n: number, one: string, many = `${one}s`): string {
   return `${n} ${n === 1 ? one : many}`;
 }
 
-export function when(ms: number | null | undefined): string {
-  if (!ms) return "";
+/** The day of a time: "Today", "Yesterday", "Fri, Dec 25". */
+export function day(ms: number): string {
   const d = new Date(ms);
   const today = new Date();
+  const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
   const same = (a: Date, b: Date): boolean => a.toDateString() === b.toDateString();
-  const t = d.toLocaleTimeString("en", { hour: "2-digit", minute: "2-digit", hour12: false });
-  if (same(d, today)) return `Today ${t}`;
-  if (same(d, new Date(Date.now() - 86_400_000))) return `Yesterday ${t}`;
-  return `${d.toLocaleDateString("en", { weekday: "short", month: "short", day: "numeric", year: d.getFullYear() === today.getFullYear() ? undefined : "numeric" })} ${t}`;
+  if (same(d, today)) return "Today";
+  if (same(d, yesterday)) return "Yesterday";
+  return d.toLocaleDateString("en", {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    year: d.getFullYear() === today.getFullYear() ? undefined : "numeric",
+  });
+}
+
+export function when(ms: number | null | undefined): string {
+  if (!ms) return "";
+  return `${day(ms)} ${new Date(ms).toLocaleTimeString("en", { hour: "2-digit", minute: "2-digit", hour12: false })}`;
 }
 
 /** How long ago, in the least room: "now", "5m", "3h", "2d", "6w". */
@@ -30,6 +40,24 @@ export const basename = (p: string): string => p.split(/[\\/]/).pop() || p;
 export const titleOf = (p: Pick<ShellPage, "title" | "rel_path">): string =>
   p.title?.trim() || basename(p.rel_path) || "Untitled page";
 
-/** The non-empty parts, joined with a middle dot. */
-export const joinText = (parts: (string | null | undefined | false)[]): string =>
-  parts.filter(Boolean).join(" · ");
+/** What the list and search say of a page, and how loud: `ask` and `you` are the owner's to do, `agent` an agent's. */
+export function statusText(p: ShellPage): { text: string; tone?: "ask" | "you" | "agent" } {
+  switch (p.status) {
+    case "asks":
+      return { text: "Asks you something", tone: "ask" };
+    case "held":
+      return { text: `${plural(p.held, "note")} to release`, tone: "you" };
+    case "new":
+      return { text: "New", tone: "you" };
+    case "changed":
+      return { text: "Changed", tone: "you" };
+    case "notes":
+      return {
+        text: `${plural(p.unanswered, "note")} ${p.listening ? "with an agent" : "unanswered"}`,
+        tone: "agent",
+      };
+    case "quiet":
+      if (p.copies.every((c) => c.missing)) return { text: "File is gone" };
+      return { text: p.unopened ? "Not opened" : "Seen" };
+  }
+}

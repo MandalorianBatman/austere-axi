@@ -8,7 +8,7 @@ import { parseSessionOverride, processLiveness } from "./caller.ts";
 import type { Caller, CallerHarness, HarnessProcess, Liveness, ProcessTable } from "./caller.ts";
 import { saveChat } from "./chats.ts";
 import { openHubDirect } from "./hub.ts";
-import { inTransaction } from "./projects.ts";
+import { fileByChat, inTransaction } from "./projects.ts";
 
 /** A session's part in a page: `author` opened or patched it first, `editor` opened or patched it later, `listener` polled, replied or read its feedback. */
 export type PageRole = "author" | "editor" | "listener";
@@ -160,6 +160,7 @@ export function registerSession(
         role = !author || author.agent_session_id === row.id ? "author" : "editor";
       }
       linkPage(db, artifactId, row.id, role, at);
+      if (writes) fileByChat(db, artifactId);
       // The version it opens the page with is its own, unless a chat or the owner's restore made it.
       if (action === "open")
         db.prepare(

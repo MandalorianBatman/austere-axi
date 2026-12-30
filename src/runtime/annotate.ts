@@ -49,9 +49,7 @@ export type AnnotatorMessage =
   | { type: "note-action"; action: NoteAction; id: string }
   | { type: "edit"; item: EditItem }
   // Ctrl/Cmd+K inside the frame, for the owner's quick switcher (only after init said the chrome has one).
-  | { type: "quick-switch" }
-  // Ctrl/Cmd+B inside the frame, for the owner's projects sidebar (same condition).
-  | { type: "toggle-sidebar" };
+  | { type: "quick-switch" };
 
 /** Where a note stands, as the chrome sends it. A `done` or `discarded` note is not drawn. */
 export type NoteStatus =
@@ -184,7 +182,7 @@ export interface AnnotatorOptions {
 
 export interface Annotator {
   setMode(next: unknown): void;
-  /** Whether Ctrl/Cmd+K and Ctrl/Cmd+B in the frame go to the chrome (the owner's quick switcher and sidebar) instead of the browser. */
+  /** Whether Ctrl/Cmd+K in the frame goes to the chrome (the owner's search) instead of the browser. */
   setQuickSwitch(on: boolean): void;
   /** How many revisions changed each statement (the owner's history); a statement with earlier versions gets a History button in its popover. */
   setHistory(counts: Record<string, number>): void;
@@ -1201,14 +1199,6 @@ export function createAnnotator({ post, lookup }: AnnotatorOptions): Annotator {
     ) {
       e.preventDefault();
       post({ type: "quick-switch" });
-    } else if (
-      quickSwitch &&
-      (e.metaKey || e.ctrlKey) &&
-      !e.altKey &&
-      (e.key === "b" || e.key === "B")
-    ) {
-      e.preventDefault();
-      post({ type: "toggle-sidebar" });
     }
   });
   window.addEventListener(

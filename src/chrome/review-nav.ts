@@ -1,8 +1,9 @@
-// The owner's way between pages and the hub, in the review header only: the data and actions behind the
-// breadcrumb, the copy switcher, the quick switcher (Ctrl/Cmd+K) and "Next page with unanswered notes". The markup is
-// review-nav.tsx. Reviewers never load it; its routes (/hub/api/*) answer the owner.
+// The owner's way between pages: the data and actions behind search (palette.tsx, Ctrl/Cmd+K everywhere), the review
+// header's crumb and copy switcher, and "Next page with unanswered notes". Its routes (/hub/api/*) answer the owner only.
 import { create } from "zustand";
-import type { CopySummary, InboxResponse, SearchResponse, ShellPage } from "../shared/hub-api.ts";
+import type { CopySummary, PagesResponse, SearchResponse } from "../shared/hub-api.ts";
+import { statusText } from "./format.ts";
+import { openLink } from "./hub-http.ts";
 import { flash } from "./review-banner.ts";
 import { showShare } from "./review-share.ts";
 import { post } from "./review-bridge.ts";
@@ -61,7 +62,7 @@ function readFragment(): void {
   if (asked.includes("share")) showShare();
 }
 
-/** The owner's page only. A link of a sidebar row to this very page changes only the fragment: that is heard too. */
+/** The owner's page only. A search hit on this very page changes only the fragment: that is heard too. */
 export function startNav(): () => void {
   readFragment();
   window.addEventListener("hashchange", readFragment);
@@ -120,9 +121,6 @@ function remember(r: Recent): void {
   }
 }
 
-/** Where a page opens: the hub's redirect to its newest copy. */
-export const openUrl = (id: string, extra = ""): string => `/hub/open/${id}${extra}`;
-
 /** Reads this page's summary from the hub, for the breadcrumb and the copy switcher, and files it under "opened lately". */
 export async function loadPage(signal: AbortSignal): Promise<void> {
   const visit = thisPage();
@@ -152,10 +150,8 @@ export interface Item {
   kind: "recent" | "page" | "part";
   /** A part's statement id, shown as a mono chip before it. */
   chip?: string;
-  /** A page's inbox group, as a dot before it. */
-  state?: { tone: "needs" | "working" | "waiting" | "quiet"; label: string };
-  /** What a page holds for the owner, on the row's right. */
-  meta?: { text: string; changed?: boolean };
+  /** What a page holds for the owner or an agent, on the row's right. */
+  status?: { text: string; loud: boolean };
 }
 
 /** The switcher's groups, in the order its items come. */
@@ -165,35 +161,19 @@ export const GROUPS: [Item["kind"], string][] = [
   ["part", "Parts of pages"],
 ];
 
-function pageState(p: ShellPage): Item["state"] {
-  if (p.group === "needs_you") return { tone: "needs", label: "Needs you" };
-  // As the hub's Inbox: green only while an agent has the notes or is there to take them.
-  if (p.group === "waiting_on_agent")
-    return p.taker === "listening"
-      ? { tone: "working", label: "Agent listening" }
-      : { tone: "waiting", label: "Waiting on an agent" };
-  return { tone: "quiet", label: "Quiet" };
-}
-
-function pageMeta(p: ShellPage): Item["meta"] {
-  if (p.changed > 0) return { text: "Changed since you looked", changed: true };
-  if (p.unanswered > 0) return { text: `${p.unanswered} unanswered` };
-  return undefined;
-}
-
 /** What the switcher lists before anything is typed: the pages opened lately, this one left out. */
 export function recentItems(): Item[] {
   return recents()
-    .filter((r) => r.id !== SID)
+    .filter((r) => !location.pathname.includes(r.id))
     .map((r) => ({
-      href: openUrl(r.id),
+      href: openLink(r.id),
       title: r.title,
       sub: [r.project, r.rel_path].filter(Boolean).join(" / "),
       kind: "recent" as const,
     }));
 }
 
-/** Searches every page and part; null when the hub cannot be reached (the banner says so). */
+/** Searches every page, chat name and part; null when austere-axi cannot be reached. */
 export async function search(q: string, signal: AbortSignal): Promise<Item[] | null> {
   let data: SearchResponse;
   try {
@@ -201,7 +181,6 @@ export async function search(q: string, signal: AbortSignal): Promise<Item[] | n
     if (!r.ok) throw new Error(String(r.status));
     data = (await r.json()) as SearchResponse;
   } catch {
-    if (!signal.aborted) flash("Could not reach austere-axi to search.");
     return null;
   }
   // Pages opened lately come first among the pages that match.
@@ -211,18 +190,23 @@ export async function search(q: string, signal: AbortSignal): Promise<Item[] | n
     (a, b) => rank(`${a.project}\0${a.rel_path}`) - rank(`${b.project}\0${b.rel_path}`),
   );
   return [
-    ...pages.map((p): Item => ({
-      href: openUrl(p.open_id),
-      title: p.title || p.rel_path,
-      sub: [p.project, p.rel_path].filter(Boolean).join(" / "),
-      kind: "page",
-      state: pageState(p),
-      meta: pageMeta(p),
-    })),
+    ...pages.map((p): Item => {
+      const { text, tone } = statusText(p);
+      return {
+        href: openLink(p.open_id),
+        title: p.title || p.rel_path,
+        sub: [
+          p.chat ? (p.chat.title ?? "Untitled chat") : "Unknown chat",
+          p.project ?? p.rel_path,
+        ].join(" · "),
+        kind: "page",
+        status: tone && { text, loud: tone !== "agent" },
+      };
+    }),
     ...data.parts.map((x): Item => {
       const page = x.title || x.file.split(/[\\/]/).pop() || x.file;
       return {
-        href: openUrl(x.artifact_id, `?part=${encodeURIComponent(x.statement)}`),
+        href: `${openLink(x.artifact_id)}?part=${encodeURIComponent(x.statement)}`,
         title: x.snippet || page,
         sub: [x.component, `in ${page}`, x.copy].filter(Boolean).join(" · "),
         kind: "part",
@@ -232,28 +216,27 @@ export async function search(q: string, signal: AbortSignal): Promise<Item[] | n
   ];
 }
 
-/** Opens the next page in the hub's inbox with notes no agent answered, at the copy that has them. */
+/** Opens the next page of the list with notes no agent answered, at the copy that holds them. */
 export async function nextUnanswered(): Promise<void> {
   const page = thisPage();
-  let inbox: InboxResponse;
+  let list: PagesResponse;
   try {
-    const r = await fetch("/hub/api/inbox", { signal: page.signal });
+    const r = await fetch("/hub/api/pages", { signal: page.signal });
     if (!r.ok) throw new Error(String(r.status));
-    inbox = (await r.json()) as InboxResponse;
+    list = (await r.json()) as PagesResponse;
   } catch {
     if (page.live()) flash("Could not reach austere-axi.");
     return;
   }
   // The owner went to another page meanwhile: "next" was asked from this one.
   if (!page.live()) return;
-  // The inbox's order: pages that need the owner, then pages waiting on an agent.
-  const pages = [...inbox.needs_you, ...inbox.waiting_on_agent].filter((p) => p.unanswered > 0);
+  const pages = list.pages.filter((p) => p.unanswered > 0);
   const here = pages.findIndex((p) => p.copies.some((c) => c.id === page.id));
   const next = here < 0 ? pages[0] : pages.slice(here + 1).concat(pages.slice(0, here))[0];
   if (!next)
     return flash(
       here < 0 ? "No page has unanswered notes." : "No other page has unanswered notes.",
     );
-  // The copy with the notes: chips come with unanswered copies first.
-  openHref(openUrl(next.copies.find((c) => c.unanswered > 0)?.id ?? next.open_id));
+  const copy = next.copies.find((c) => c.unanswered > 0 && !c.missing);
+  openHref(openLink(copy?.id ?? next.open_id));
 }

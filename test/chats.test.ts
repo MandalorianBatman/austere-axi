@@ -15,6 +15,7 @@ import { recordRevision } from "../src/cli/history.ts";
 import type { ChatSummary } from "../src/shared/hub-api.ts";
 import { claimLink, ownerHeaders } from "./owner.ts";
 import { freePort } from "./port.ts";
+import { noChat } from "./work.ts";
 
 const MAIN = path.resolve("src/cli/main.ts");
 const WORK = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "austere-chats-")));
@@ -27,7 +28,7 @@ const START = path.join(
 );
 const PORT = await freePort();
 const ENV: NodeJS.ProcessEnv = {
-  ...process.env,
+  ...noChat(),
   AUSTERE_AXI_STATE_DIR: STATE,
   AUSTERE_AXI_PORT: String(PORT),
   AUSTERE_AXI_NO_TAILSCALE: "1",
@@ -37,16 +38,6 @@ const ENV: NodeJS.ProcessEnv = {
   OPENUI_TELEMETRY_DISABLED: "1",
   CLAUDE_CONFIG_DIR: CLAUDE,
 };
-for (const v of [
-  "PI_SESSION_ID",
-  "PI_SESSION_FILE",
-  "COPILOT_AGENT_SESSION_ID",
-  "OPENCODE_SESSION_ID",
-  "DSH_SESSION_ID",
-  "CLAUDE_CODE_SESSION_ID",
-  "CODEX_THREAD_ID",
-])
-  delete ENV[v];
 
 const jsonl = (...lines: unknown[]): string => lines.map((l) => `${JSON.stringify(l)}\n`).join("");
 const write = (file: string, text: string): string => {
@@ -408,9 +399,10 @@ test("the owner's review page gets the chat; a teammate gets nothing of it in an
   }
   for (const route of [
     "/",
+    "/pages",
     "/hub/api/pages",
-    "/hub/api/inbox",
-    "/hub/api/sidebar",
+    "/hub/api/pages?view=archived",
+    "/hub/api/settings",
     "/hub/api/search?q=plan",
     `/hub/api/page/${sid}`,
   ]) {

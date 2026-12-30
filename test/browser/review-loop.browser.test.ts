@@ -463,8 +463,10 @@ test("one press of a Form's button sends every answer, pre-selected ones the rev
   const file = path.join(WORK, "form-answers.html");
   const program = [
     "root = Stack([ask])",
-    'ask = Form("answers", buttons, [db, plan, checks, size])',
+    'ask = Form("answers", buttons, [db, cache, tone, plan, checks, size])',
     'db = FormControl("Database?", RadioGroup("db", [RadioItem("Postgres", "", "pg"), RadioItem("MySQL", "", "my")], "pg"))',
+    'cache = FormControl("Cache?", RadioGroup("cache", [RadioItem("Redis", "", "redis"), RadioItem("None", "", "none")], "redis"))',
+    'tone = FormControl("Tone?", RadioGroup("tone", [RadioItem("Plain", "", "plain"), RadioItem("Loud", "", "loud")], "plain", {required: true}))',
     'plan = FormControl("Plan?", OptionCards("plan", "single", [OptionCard("a", "Plan A"), OptionCard("b", "Plan B")], {}, "a"))',
     'checks = FormControl("Checks?", CheckBoxGroup("checks", [CheckBoxItem("Lint", "", "lint", true), CheckBoxItem("Fuzz", "", "fuzz")]))',
     'size = FormControl("Batch size", Slider("size", "discrete", 1, 10, 1, [3]))',
@@ -473,14 +475,25 @@ test("one press of a Form's button sends every answer, pre-selected ones the rev
   fs.writeFileSync(file, htmlPage("Form answers", program, CDN_RUNTIME_URL));
   const { context, page, frame, problems } = await openReview(file, VIEWPORTS[0]);
   try {
-    // The reviewer changes one answer and keeps the other three as the agent pre-selected them.
+    // Pressing a chosen radio again clears it, unless an answer is required.
+    await frame.getByRole("radio", { name: "Redis" }).click();
+    await frame.locator('[role="radio"][value="redis"][aria-checked="false"]').waitFor();
+    await frame.getByRole("radio", { name: "Plain" }).click();
+    // The reviewer changes one answer and keeps the others as the agent pre-selected them.
     await frame.getByText("Plan B", { exact: true }).click();
     await frame.getByText("Send answers", { exact: true }).click();
     await page.locator(".composer .send").click();
     const res = await api("/api/poll", { file, timeoutMs: 5000 });
     const action = res.items.find((i) => i.kind === "action");
     assert.deepEqual(action?.form, {
-      answers: { db: "pg", plan: "b", checks: { lint: true, fuzz: false }, size: [3] },
+      answers: {
+        db: "pg",
+        cache: "",
+        tone: "plain",
+        plan: "b",
+        checks: { lint: true, fuzz: false },
+        size: [3],
+      },
     });
     assert.deepEqual(problems, [], "browser errors");
   } finally {

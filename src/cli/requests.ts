@@ -227,7 +227,7 @@ export class RequestStore {
   }
 
   /**
-   * Settings → Appearance: the owner's theme for the hub and their review pages, "system" (follow the OS, the default)
+   * Settings → Theme: the owner's, for the list and their review pages, "system" (follow the OS, the default)
    * while nothing was stored. Kept in access_settings as the row (scope 'theme', scope_id "dark" or "light"):
    * no schema change.
    */

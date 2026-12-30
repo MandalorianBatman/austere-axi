@@ -8,6 +8,7 @@ import type { ChatSummary } from "../shared/hub-api.ts";
 import type { AgentSessionRow } from "./agent-sessions.ts";
 import { SESSION_ID } from "./caller.ts";
 import type { Caller, CallerHarness } from "./caller.ts";
+import { fileByChat } from "./projects.ts";
 
 const AGENTS: Record<CallerHarness, string> = {
   omp: "omp",
@@ -166,7 +167,7 @@ export function saveChat(db: sqlite.DatabaseSync, row: AgentSessionRow): void {
   ).run(file, chat.cwd ?? null, chat.title ?? null, chat.prompt ?? null, row.id);
 }
 
-/** Save every chat that wrote a page: those from before titles were saved, and titles changed since. */
+/** Save every chat that wrote a page: those from before titles were saved, and titles changed since. Then the projects of pages from before that was noted. */
 export function saveChats(db: sqlite.DatabaseSync): void {
   for (const row of db
     .prepare(
@@ -174,6 +175,8 @@ export function saveChats(db: sqlite.DatabaseSync): void {
     )
     .all() as unknown as AgentSessionRow[])
     saveChat(db, row);
+  for (const a of db.prepare("SELECT id FROM artifacts WHERE chat_project_id IS NULL").all())
+    fileByChat(db, String(a.id));
 }
 
 /**

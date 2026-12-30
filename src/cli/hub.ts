@@ -119,17 +119,6 @@ export interface HubNoteRow {
   label: string;
 }
 
-/** Hub.viewCounts(): how many pages each view of Hub.list() shows for one search and project. */
-export interface HubViewCounts {
-  /** The default view: reviewed, not archived. */
-  open: number;
-  /** Every page. */
-  everything: number;
-  archived: number;
-  /** Pages with a copy that was only checked (never opened for review) and is not archived. */
-  checked: number;
-}
-
 /** A copy an archive puts away or leaves open: its file, its label and the notes no agent has answered on it. */
 export interface ArchiveCopy {
   id: string;
@@ -200,9 +189,10 @@ async function loadSqlite(): Promise<typeof sqlite.DatabaseSync> {
  * as they are. 28 adds nothing; it is above every version those builds wrote. 0.46.0 dropped attach, runs and triggers the
  * same way: `attach_settings`, `runs` and `trigger_state` are no longer made or read, and stay where they exist. 0.47.0 dropped
  * waking, `note`, copied parts and pins: `notes.seen_by`, `notes.sender`, `statement_origins` and `pins` likewise.
- * 29 adds `agent_sessions.title` and `start_cwd`: what a page's chat is called and where it started (chats.ts).
+ * 29 adds `agent_sessions.title` and `start_cwd`: what a page's chat is called and where it started (chats.ts). 30 adds
+ * `artifacts.settled_rev` and `chat_project_id` for the home page's list (hub-api.ts).
  */
-export const SCHEMA_VERSION = 29;
+export const SCHEMA_VERSION = 30;
 
 /** The schema version `db` is at. Before builds recorded it (0), a database 0.12.0 migrated already has version 1's last columns. */
 function schemaVersion(db: sqlite.DatabaseSync): number {
@@ -462,6 +452,18 @@ function migrate(db: sqlite.DatabaseSync, fts = true): void {
     // The newest revision the owner had the page open on, to say what changed since they last looked.
     if (!has("artifacts", "last_viewed_rev"))
       db.exec("ALTER TABLE artifacts ADD COLUMN last_viewed_rev INTEGER NOT NULL DEFAULT 0");
+    // The newest version the list does not ask the owner to look at because nobody opened it or it holds a form: every version
+    // from before the list did that. A page with none recorded gets its first one from the next `open` or `check`: that one too.
+    if (!has("artifacts", "settled_rev")) {
+      db.exec("ALTER TABLE artifacts ADD COLUMN settled_rev INTEGER NOT NULL DEFAULT 0");
+      db.exec(
+        "UPDATE artifacts SET settled_rev = COALESCE((SELECT MAX(rev) FROM revisions r WHERE r.artifact_id = artifacts.id), 1)",
+      );
+    }
+    // The project of the repository its chat works in: what the list shows for a page outside every repository.
+    if (!has("artifacts", "chat_project_id"))
+      db.exec("ALTER TABLE artifacts ADD COLUMN chat_project_id TEXT");
+    db.exec("CREATE INDEX IF NOT EXISTS replies_artifact ON replies(artifact_id, at)");
     // FTS5 may be missing from this SQLite: the index is then left out and `find` searches with LIKE.
     if (fts) {
       try {
@@ -505,7 +507,29 @@ export function itemText(it: NoteItem): unknown {
   return it.text ?? it.note ?? "";
 }
 
-/** The `q` and `project` filter of Hub.list() and Hub.viewCounts(); its seven parameters come from `filterArgs`. */
+/** SQL: what `lastChange` needs of artifact `a`: its newest version, and its newest note or reply. */
+const LAST_CHANGE = `
+  (SELECT at FROM revisions WHERE artifact_id = a.id ORDER BY rev DESC LIMIT 1) AS rev_at,
+  (SELECT source FROM revisions WHERE artifact_id = a.id ORDER BY rev DESC LIMIT 1) AS rev_source,
+  MAX(COALESCE((SELECT MAX(at) FROM notes WHERE artifact_id = a.id AND state <> 'discarded'), 0),
+    COALESCE((SELECT MAX(at) FROM replies WHERE artifact_id = a.id), 0)) AS talked_at`;
+
+/**
+ * When a copy last really changed: its content, a note or a reply. Not `updated_at`, which opening or checking a page
+ * moved in 0.46.0 and older. A version found on opening the page (`open`) was written before that: the file knows when.
+ */
+function lastChange(
+  r: ArtifactRow & { rev_at: number | null; rev_source: string | null; talked_at: number },
+): { changed_at: number; missing: boolean } {
+  const file = fs.statSync(r.file, { throwIfNoEntry: false });
+  const wrote =
+    r.rev_source === "open" && file
+      ? Math.min(r.rev_at ?? 0, Math.round(file.mtimeMs))
+      : (r.rev_at ?? 0);
+  return { changed_at: Math.max(wrote, r.talked_at) || r.updated_at, missing: !file };
+}
+
+/** The `q` and `project` filter of Hub.list(); its seven parameters come from `filterArgs`. */
 const FILTER = `(? = '' OR a.title LIKE ? ESCAPE '\\' OR a.file LIKE ? ESCAPE '\\' OR p.name LIKE ? ESCAPE '\\' OR g.rel_path LIKE ? ESCAPE '\\') AND (? = '' OR a.project_id = ?)`;
 
 function filterArgs(q: string, project: string): string[] {
@@ -530,7 +554,6 @@ export class Hub {
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET
           title = COALESCE(excluded.title, artifacts.title),
-          updated_at = MAX(artifacts.updated_at, excluded.updated_at),
           reviewed = MAX(artifacts.reviewed, excluded.reviewed),
           project_id = COALESCE(artifacts.project_id, excluded.project_id),
           root = COALESCE(artifacts.root, excluded.root),
@@ -681,7 +704,7 @@ export class Hub {
     const view = all ? "all" : archived ? "archived" : "default";
     const rows = this.db
       .prepare(
-        `SELECT a.*, p.name AS project_name, g.rel_path,
+        `SELECT a.*, ${LAST_CHANGE}, p.name AS project_name, g.rel_path,
            SUM(CASE WHEN i.status = 'open' THEN 1 ELSE 0 END) AS open,
            SUM(CASE WHEN i.status = 'received' THEN 1 ELSE 0 END) AS received,
            SUM(CASE WHEN i.status = 'addressed' THEN 1 ELSE 0 END) AS addressed,
@@ -690,15 +713,21 @@ export class Hub {
            LEFT JOIN items i ON i.artifact_id = a.id
          WHERE ${FILTER}
            AND (? = 'all' OR (? = 'archived' AND a.archived_at IS NOT NULL) OR (? = 'default' AND a.archived_at IS NULL AND a.reviewed = 1))
-         GROUP BY a.id ORDER BY a.updated_at DESC`,
+         GROUP BY a.id`,
       )
       .all(...filterArgs(q, project), view, view, view) as unknown as (ArtifactRow & {
+      rev_at: number | null;
+      rev_source: string | null;
+      talked_at: number;
       project_name: string | null;
       rel_path: string | null;
     } & Record<keyof HubCounts, number | null>)[];
     const labels = new Map<string, string>();
     const pages = new Map<string, HubPage>();
-    for (const r of rows) {
+    const dated = rows
+      .map((r) => ({ ...r, ...lastChange(r) }))
+      .sort((a, b) => b.changed_at - a.changed_at || (a.id < b.id ? -1 : 1));
+    for (const r of dated) {
       const root = r.root || r.project;
       let label = labels.get(root);
       if (label === undefined) labels.set(root, (label = copyLabel(root)));
@@ -708,10 +737,10 @@ export class Hub {
         root,
         label,
         title: r.title,
-        updated_at: r.updated_at,
+        updated_at: r.changed_at,
         reviewed: r.reviewed,
         archived_at: r.archived_at,
-        missing: !fs.existsSync(r.file),
+        missing: r.missing,
         viewed_rev: r.last_viewed_rev || 0,
         open: r.open || 0,
         received: r.received || 0,
@@ -728,7 +757,7 @@ export class Hub {
           project: r.project_name,
           rel_path: r.rel_path ?? path.basename(r.file),
           title: r.title,
-          updated_at: r.updated_at,
+          updated_at: r.changed_at,
           open: 0,
           received: 0,
           addressed: 0,
@@ -770,8 +799,7 @@ export class Hub {
    * Notes (annotations and messages) across all pages, newest first.
    * `q` matches note text, target and page title. `status`: "unanswered" (held, open and received), "answered", or "" for all.
    * `project`: a project id. `artifact`: one copy's id. `author`: a reviewer's name, "owner" for the owner's own notes, or "" for everyone.
-   * `device`: one team-review device's id (one person, where two share a name), or "" for any. Discarded notes are left out.
-   * `limit` is the most rows returned; -1 returns all.
+   * Discarded notes are left out. `limit` is the most rows returned; -1 returns all.
    */
   notes({
     q = "",
@@ -779,7 +807,6 @@ export class Hub {
     project = "",
     artifact = "",
     author = "",
-    device = "",
     limit = 200,
   }: {
     q?: string;
@@ -787,7 +814,6 @@ export class Hub {
     project?: string;
     artifact?: string;
     author?: string;
-    device?: string;
     limit?: number;
   } = {}): HubNoteRow[] {
     const anyAuthor = author === "" ? "all" : "one";
@@ -800,7 +826,6 @@ export class Hub {
          FROM items i JOIN artifacts a ON a.id = i.artifact_id LEFT JOIN notes n ON n.id = i.entry_id LEFT JOIN projects p ON p.id = a.project_id
          WHERE i.kind IN ('annotation', 'message', 'edit') AND i.status != 'discarded'
            AND (? = 'all' OR i.author = ?)
-           AND (? = '' OR i.device_id = ?)
            AND (? = '' OR i.text LIKE ? ESCAPE '\\' OR i.target LIKE ? ESCAPE '\\' OR a.title LIKE ? ESCAPE '\\')
            AND (? = '' OR a.project_id = ?)
            AND (? = '' OR a.id = ?)
@@ -810,8 +835,6 @@ export class Hub {
       .all(
         anyAuthor,
         who,
-        device,
-        device,
         q,
         like,
         like,
@@ -832,32 +855,6 @@ export class Hub {
       if (label === undefined) labels.set(root, (label = root ? copyLabel(root) : ""));
       return { ...r, label };
     });
-  }
-
-  /** Reviewer names with notes in the index (the owner's own notes are not listed). */
-  authors(): string[] {
-    return this.db
-      .prepare(
-        `SELECT DISTINCT author FROM items WHERE author != '' AND status != 'discarded' ORDER BY author COLLATE NOCASE`,
-      )
-      .all()
-      .map((r) => String(r.author));
-  }
-
-  /** Pages in each view of `list` for this search and project (the counts the views are labelled with). */
-  viewCounts({ q = "", project = "" }: { q?: string; project?: string } = {}): HubViewCounts {
-    const page = "COALESCE(a.page_id, a.id)";
-    const live = "a.archived_at IS NULL";
-    return this.db
-      .prepare(
-        `SELECT COUNT(DISTINCT CASE WHEN ${live} AND a.reviewed = 1 THEN ${page} END) AS open,
-                COUNT(DISTINCT ${page}) AS everything,
-                COUNT(DISTINCT CASE WHEN a.archived_at IS NOT NULL THEN ${page} END) AS archived,
-                COUNT(DISTINCT CASE WHEN ${live} AND a.reviewed = 0 THEN ${page} END) AS checked
-         FROM artifacts a LEFT JOIN projects p ON p.id = a.project_id LEFT JOIN pages g ON g.id = a.page_id
-         WHERE ${FILTER}`,
-      )
-      .get(...filterArgs(q, project)) as unknown as HubViewCounts;
   }
 }
 

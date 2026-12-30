@@ -67,15 +67,7 @@ import {
   viewedRev,
 } from "./history.ts";
 import type { RevisionRow } from "./history.ts";
-import {
-  copyLabel,
-  findProject,
-  findRoot,
-  forgetRoot,
-  listProjects,
-  mergeProjects,
-  renameProject,
-} from "./projects.ts";
+import { copyLabel, findProject, findRoot, ownProjects } from "./projects.ts";
 import type { ProjectRow } from "./projects.ts";
 import {
   COOKIE,
@@ -96,30 +88,15 @@ import type { AccessRequestRow, RequestStatus } from "./requests.ts";
 import dns from "node:dns";
 import { reviewerItem, usableItem } from "./items.ts";
 import { missingPage } from "./hub-page.ts";
-import {
-  copiesToFlip,
-  copySummary,
-  shellInbox,
-  shellSidebar,
-  shellSidebarProjectMore,
-  shellPagesByActivity,
-  shellProjects,
-  shellSearch,
-} from "./hub-api.ts";
+import { copiesToFlip, copySummary, shellPages, shellSearch } from "./hub-api.ts";
 import type {
   ArchiveResult,
   MoveResult,
   PageMove,
   CopySummary,
-  InboxResponse,
-  SidebarProjectMoreResponse,
-  SidebarResponse,
   LocalNetwork,
-  NotesResponse,
   PagesResponse,
-  PagesView,
-  ProjectActionResult,
-  ProjectsResponse,
+  ActionResult,
   PulseResponse,
   HubBoot,
   SearchResponse,
@@ -129,6 +106,9 @@ import type {
 import { splitSpec } from "../shared/packs-meta.ts";
 import crypto from "node:crypto";
 import zlib from "node:zlib";
+
+/** Where the hub's screens were before the one list: a saved link to one leads there. */
+const OLD_HUB_PATHS = new Set(["/pages", "/notes", "/inbox", "/projects"]);
 
 // ── what the control routes answer (client.ts request() reads these) ──
 
@@ -568,7 +548,7 @@ export async function runServer({
   let tailnet: Tailnet | null = null;
   const linkBase = linkUrl(); // throws on a bad AUSTERE_AXI_LINK_URL: better to stop here than print wrong links
   let lastActivity = Date.now();
-  /** The newest CLI version that called this server, when it is newer than the server (Settings → About). */
+  /** The newest CLI version that called this server, when it is newer than the server (Settings says so). */
   let newestCli: string | null = null;
   // A supervised server is always on: its supervisor decides when it stops.
   const idleMs =
@@ -739,7 +719,7 @@ export async function runServer({
     return { kind, id: pid };
   }
 
-  /** Whether a new link or approval sends its notes straight to the agent: as the owner said, else their default (Settings → Review defaults). */
+  /** Whether a new link or approval sends its notes straight to the agent: as the owner said, else their default (Settings → People). */
   const shareAuto = (asked: unknown): boolean =>
     typeof asked === "boolean" ? asked : requests.defaultAuto();
 
@@ -777,7 +757,6 @@ export async function runServer({
     }
     watch(s);
     rescanSharedPolls();
-    store.touch(s);
     log("share", made.row.name, made.row.id, made.row.scope_kind, made.row.auto ? "auto" : "hold");
     const { row } = made;
     return {
@@ -1568,8 +1547,7 @@ export async function runServer({
   }
 
   /**
-   * After pages change project (merge, forget-root): every open reviewer stream is checked against
-   * its device's scope again.
+   * After a page changed project: every open reviewer stream is checked against its device's scope again.
    */
   function recheckScopes(): void {
     const ids = new Set<string>();
@@ -1592,6 +1570,13 @@ export async function runServer({
     }
   }
 
+  /** The page's title as its file has it now, kept in hub.db for the lists. */
+  function retitle(s: Session, title: string | null | undefined): void {
+    if (!title || title === s.title) return;
+    s.title = title;
+    store.saveSession(s);
+  }
+
   function watch(s: Session): void {
     if (watchers.has(s.id)) return;
     const html = readFileSafe(s.file);
@@ -1603,7 +1588,7 @@ export async function runServer({
       timer: undefined,
     };
     watchers.set(s.id, w);
-    if (art?.title) s.title = art.title;
+    retitle(s, art?.title);
     // An edit made while no server watched this file becomes a revision now.
     if (html != null) {
       const rev = recordHistory(s, html, "open");
@@ -1672,7 +1657,7 @@ export async function runServer({
     // A program change is a revision of its own (a patch from the CLI recorded it already: then there is nothing new to record).
     const recorded = recordHistory(s, html, "file");
     s.revision = Math.max(s.revision + 1, recorded?.rev ?? 0);
-    if (art.title) s.title = art.title;
+    retitle(s, art.title);
     log("change", s.id, `rev=${s.revision}`, shellChanged ? "shell" : "program");
     // Receipts: work started on delivered-but-unanswered feedback.
     const touched = s.transcript.filter(
@@ -2066,7 +2051,7 @@ export async function runServer({
       const key = req.headers["x-austere-key"];
       if (typeof key !== "string" || !safeEqual(key, ownerToken))
         return send(res, 403, { error: "owner key required" });
-      // Settings → About says when a newer CLI talks to this server (the owner updated austere-axi but not the running server).
+      // Settings says when a newer CLI talks to this server (the owner updated austere-axi but not the running server).
       const cli = req.headers["x-austere-cli"];
       if (
         typeof cli === "string" &&
@@ -2127,7 +2112,7 @@ export async function runServer({
       );
     if (route === "share/requests" && req.method === "GET")
       return send(res, 200, requestsList() satisfies AccessRequestsResponse);
-    // `share default [hold|auto]`: the owner's default for a new reviewer's notes, as Settings → Review defaults sets it.
+    // `share default [hold|auto]`: the owner's default for a new reviewer's notes, as Settings → People sets it.
     if (route === "share/default" && req.method === "GET")
       return send(res, 200, { auto: requests.defaultAuto() });
     // `server lan`: the local-network switch of Settings → Network.
@@ -2237,7 +2222,6 @@ export async function runServer({
       const s = store.ensure(file);
       watch(s);
       rescanSharedPolls();
-      store.touch(s);
       noteCaller(caller, [s.id], "open");
       const p = projectOfPage(s);
       // A bare poll from `cwd` covers its checkout only: the page's root must be that one.
@@ -2616,7 +2600,7 @@ export async function runServer({
       artifactUrl: `/s/${s.id}/a/${assetToken(s, viewer)}/${encodeURIComponent(path.basename(s.file))}`,
       version: VERSION,
       stamp: viewer.role === "owner" ? aheadStamp(s.file) : undefined,
-      // The owner's choice (Settings → Appearance); a reviewer's browser follows its own OS setting.
+      // The owner's choice (Settings → Theme); a reviewer's browser follows its own OS setting.
       theme: viewer.role === "owner" ? requests.theme() : ("system" as ThemeChoice),
     };
   }
@@ -2639,35 +2623,12 @@ ${FAVICON_LINK}
 </html>`;
   }
 
-  /** A `?project=` value (a project name, id, or folder inside a root) as a project id; one that matches nothing filters to nothing. */
-  function projectParam(url: URL): { ref: string; id: string; name: string } {
-    const ref = (url.searchParams.get("project") || "").slice(0, 1000);
-    if (!ref) return { ref, id: "", name: "" };
-    let p: ProjectRow | null = null;
-    try {
-      p = findProject(store.db, ref, { folders: path.isAbsolute(ref) });
-    } catch {
-      // an ambiguous name: no match
-    }
-    return p ? { ref, id: p.id, name: p.name } : { ref, id: "\0none", name: ref };
-  }
-
-  /** The `project` field of an answer: null for every project; `id` empty when `?project=` matched nothing. */
-  function projectField(p: {
-    ref: string;
-    id: string;
-    name: string;
-  }): { id: string; name: string; ref: string } | null {
-    return p.ref ? { id: p.id === "\0none" ? "" : p.id, name: p.name, ref: p.ref } : null;
-  }
-
   /**
    * The owner's app: the hub and the owner's review pages, a client app over /hub/api and /s/<id> (src/chrome/shell.tsx).
    * Served at / for the hub, and at /s/<id> with that page's boot (`page`) so it opens without a round trip.
    */
   function hubShell(page?: ReturnType<typeof pageBoot>): string {
     const boot = {
-      version: VERSION,
       home: os.homedir(),
       sep: path.sep,
       theme: requests.theme(),
@@ -2681,7 +2642,7 @@ ${FAVICON_LINK}
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="${colorSchemeMeta(boot.theme)}">
-<title>${page ? `${escapeHtml(page.title)} · austere` : "austere-axi hub"}</title>
+<title>${page ? `${escapeHtml(page.title)} · austere` : "Pages · austere-axi"}</title>
 ${FAVICON_LINK}
 <link rel="manifest" href="${MANIFEST_PATH}">
 <link rel="stylesheet" href="/__austere/chrome/shell.css?v=${VERSION}">
@@ -2692,7 +2653,7 @@ ${FAVICON_LINK}
     }
 <script src="/__austere/chrome/shell.js?v=${VERSION}" defer></script>
 </head>
-<body><noscript>The hub needs JavaScript. <code>austere-axi hub list</code> and <code>austere-axi hub notes</code> show the same pages and notes.</noscript></body>
+<body><noscript>This page needs JavaScript. <code>austere-axi hub list</code> and <code>austere-axi hub notes</code> show the same pages and notes.</noscript></body>
 </html>`;
   }
 
@@ -2703,8 +2664,7 @@ ${FAVICON_LINK}
   }
 
   /**
-   * The hub shell's data, the owner's only: GET /hub/api/projects, /pages?project=&view=open|all|archived,
-   * /inbox?project=, /sidebar, /sidebar/project/<id>?after=, /search?q=, /page/<copy id>, /notes?q=&status=&project=&author=&device=,
+   * The home page's data, the owner's only: GET /hub/api/pages?view=open|archived, /search?q=, /page/<copy id>,
    * /pulse (whether anything changed: the one route here that is not counted as use);
    * POST /hub/api/page/<copy id>/archive (every open copy of the page) and /unarchive (every archived copy); with `{ids}`, exactly those copies of the page (Undo);
    * POST /hub/api/page/<copy id>/move {move} (MoveResult).
@@ -2746,13 +2706,14 @@ ${FAVICON_LINK}
       const r = hub.movePage(move[1], to === null ? null : { project: (to as PageMove).project });
       if (r === "unknown") return send(res, 404, { error: "not in the hub" });
       if (r === "no project") return send(res, 404, { error: "no such project" });
+      recheckScopes();
       return send(res, 200, {
         ok: true,
         ...r,
         project: hub.artifact(move[1])?.project_id ?? null,
       } satisfies MoveResult);
     }
-    if (route === "settings" || route.startsWith("settings/") || route.startsWith("projects/"))
+    if (route === "settings" || route.startsWith("settings/") || route === "archive-missing")
       return hubSettings(req, res, route);
     if (req.method !== "GET" && req.method !== "HEAD")
       return send(res, 405, { error: "GET expected" });
@@ -2762,43 +2723,14 @@ ${FAVICON_LINK}
         tick: `${pulseRun}.${await changes.read()}`,
         run: pulseRun,
       } satisfies PulseResponse);
-    const project = projectParam(url);
-    if (route === "projects")
-      return send(res, 200, {
-        projects: shellProjects(hub, copyListening),
-      } satisfies ProjectsResponse);
     if (route === "pages") {
-      const v = url.searchParams.get("view");
-      const view: PagesView = v === "all" || v === "archived" ? v : "open";
-      const pages = shellPagesByActivity(hub, { project: project.id, view }, copyListening);
+      const view = url.searchParams.get("view") === "archived" ? "archived" : "open";
       return send(res, 200, {
         view,
-        project: projectField(project),
-        pages,
-        counts: hub.viewCounts({ project: project.id }),
+        pages: shellPages(hub, view, copyListening),
+        projects: ownProjects(hub.db),
+        missing: hub.missingCopies().length,
       } satisfies PagesResponse);
-    }
-    if (route === "inbox")
-      return send(res, 200, {
-        project: projectField(project),
-        ...shellInbox(hub, { project: project.id }, copyListening),
-      } satisfies InboxResponse);
-    if (route === "sidebar")
-      return send(res, 200, shellSidebar(hub, copyListening) satisfies SidebarResponse);
-    const more = /^sidebar\/project\/([A-Za-z0-9_-]{1,100})$/.exec(route);
-    if (more) {
-      const id = more[1];
-      if (!hub.projects().some((p) => p.id === id))
-        return send(res, 404, { error: "no such project" });
-      const run = shellSidebarProjectMore(
-        hub,
-        id,
-        url.searchParams.get("after") ?? "",
-        copyListening,
-      );
-      return run
-        ? send(res, 200, run satisfies SidebarProjectMoreResponse)
-        : send(res, 400, { error: "after must look like <activity>.<page id>" });
     }
     if (route === "search")
       return send(
@@ -2816,28 +2748,6 @@ ${FAVICON_LINK}
       return summary
         ? send(res, 200, summary satisfies CopySummary)
         : send(res, 404, { error: "not in the hub" });
-    }
-    if (route === "notes") {
-      const st = url.searchParams.get("status");
-      // One person's notes by device (People links here), where two reviewers may share a name.
-      const deviceId = (url.searchParams.get("device") || "").slice(0, 40);
-      const rows = hub.notes({
-        q: (url.searchParams.get("q") || "").slice(0, 200),
-        project: project.id,
-        author: (url.searchParams.get("author") || "").slice(0, 80),
-        device: deviceId,
-        status: st === "unanswered" || st === "answered" ? st : "",
-      });
-      const notes = rows.map((n) => ({ ...n, remote: Boolean(n.remote) }));
-      const device = deviceId
-        ? { id: deviceId, name: devices.get(deviceId)?.name ?? deviceId }
-        : null;
-      return send(res, 200, {
-        notes,
-        authors: hub.authors(),
-        device,
-        project: projectField(project),
-      } satisfies NotesResponse);
     }
     return send(res, 404, { error: "not found" });
   }
@@ -2869,24 +2779,6 @@ ${FAVICON_LINK}
       url: hostUrl(host),
     }));
     const lanChosen = requests.lanAddress();
-    // Who has which page open now: one entry per person per page, the owner's tabs as one.
-    const viewing: SettingsResponse["review"]["viewing"] = [];
-    for (const [id, set] of clients) {
-      const seen = new Map<string, { name: string; role: "owner" | "reviewer" }>();
-      for (const c of set)
-        seen.set(c.viewer.role === "owner" ? "owner" : `r:${c.viewer.deviceId}`, {
-          name: c.viewer.name,
-          role: c.viewer.role,
-        });
-      const a = seen.size ? hub.artifact(id) : null;
-      if (a)
-        viewing.push({
-          id,
-          title: a.title || path.basename(a.file),
-          file: a.file,
-          viewers: [...seen.values()],
-        });
-    }
     return {
       network: {
         port,
@@ -2907,21 +2799,15 @@ ${FAVICON_LINK}
           idle_minutes: idleMs ? Math.max(1, Math.round(idleMs / 60_000)) : null,
         },
       },
-      review: { auto: requests.defaultAuto(), viewing },
+      review: { auto: requests.defaultAuto() },
       appearance: { theme: requests.theme() },
-      missing: hub.missingCopies().length,
-      gone_folders: listProjects(hub.db).flatMap((p) =>
-        p.roots.filter((r) => !fs.existsSync(r.root)).map((r) => r.root),
-      ),
       about: { version: VERSION, state_dir: stateDir(), newer_cli: newestCli },
     };
   }
 
   /**
-   * Settings, the owner's only: GET /hub/api/settings; POST /hub/api/settings/review {auto}; the
-   * project commands (`project rename|merge|forget-root`, `archive --missing`), each as
-   * the CLI does it: POST /hub/api/projects/<id>/rename {name}, /merge {from}, /forget-root {root, drop?}, and
-   * POST /hub/api/projects/archive-missing {project?}. People is /hub/api/people (hubPeople).
+   * Settings, the owner's only: GET /hub/api/settings; POST /hub/api/settings/review {auto}, /appearance {theme} and
+   * /network {lan}; and `archive --missing` as POST /hub/api/archive-missing. People is /hub/api/people (hubPeople).
    */
   async function hubSettings(
     req: http.IncomingMessage,
@@ -2937,8 +2823,7 @@ ${FAVICON_LINK}
     }
     if (req.method !== "POST") return send(res, 405, { error: "POST expected" });
     const body = await readBody(req, 16 * 1024);
-    const done = (message: string) =>
-      send(res, 200, { ok: true, message } satisfies ProjectActionResult);
+    const done = (message: string) => send(res, 200, { ok: true, message } satisfies ActionResult);
     if (route === "settings/review") {
       if (typeof body.auto !== "boolean")
         return send(res, 400, { error: "auto must be true or false" });
@@ -2950,7 +2835,7 @@ ${FAVICON_LINK}
           : "New reviewers' notes wait for you.",
       );
     }
-    // Appearance: `{ theme: "system" | "dark" | "light" }`, the owner's theme for the hub and their review pages.
+    // Theme: `{ theme: "system" | "dark" | "light" }`, the owner's, for the list and their review pages.
     if (route === "settings/appearance") {
       const theme = body.theme;
       if (theme !== "system" && theme !== "dark" && theme !== "light")
@@ -2959,8 +2844,8 @@ ${FAVICON_LINK}
       log("settings-theme", theme);
       return done(
         theme === "system"
-          ? "The hub and your review pages follow this computer's light or dark setting."
-          : `The hub and your review pages are ${theme}.`,
+          ? "The list and your review pages follow this computer's light or dark setting."
+          : `The list and your review pages are ${theme}.`,
       );
     }
     // The local network (P6): `{ lan: "<address>" }` listens there, `{ lan: null }` stops. `server lan` at a terminal does the same.
@@ -2978,9 +2863,8 @@ ${FAVICON_LINK}
           : "Not listening on the local network.",
       );
     }
-    if (route === "projects/archive-missing") {
-      const project = typeof body.project === "string" ? body.project : "";
-      const copies = hub.missingCopies(project);
+    if (route === "archive-missing") {
+      const copies = hub.missingCopies();
       const at = Date.now();
       for (const c of copies) setArchived(c.id, at);
       const waiting = copies.reduce((n, c) => n + c.unanswered, 0);
@@ -2990,61 +2874,7 @@ ${FAVICON_LINK}
           : "No page opened for review has a missing file.",
       );
     }
-    const m = /^projects\/([^/]{1,80})\/(rename|merge|forget-root)$/.exec(route);
-    if (!m) return send(res, 404, { error: "not found" });
-    const [, id, action] = m;
-    const p = hub.db.prepare("SELECT id, name FROM projects WHERE id = ?").get(id) as
-      | { id: string; name: string }
-      | undefined;
-    if (!p) return send(res, 404, { error: "no such project" });
-    try {
-      if (action === "rename") {
-        if (typeof body.name !== "string") return send(res, 400, { error: "name is required" });
-        const renamed = renameProject(hub.db, p.id, body.name);
-        log("project-rename", p.id, renamed.name);
-        return done(`Renamed ${p.name} to ${renamed.name}.`);
-      }
-      if (action === "merge") {
-        const from =
-          typeof body.from === "string"
-            ? (hub.db.prepare("SELECT id, name FROM projects WHERE id = ?").get(body.from) as
-                | { id: string; name: string }
-                | undefined)
-            : undefined;
-        if (!from) return send(res, 400, { error: "from must be another project's id" });
-        mergeProjects(hub.db, p.id, from.id);
-        // Pages changed project: a reviewer scoped to the old project loses them now, not on the next request.
-        recheckScopes();
-        log("project-merge", p.id, from.id);
-        return done(`Merged ${from.name} into ${p.name}.`);
-      }
-      // forget-root: only a root of this project, as the page lists them.
-      const root = typeof body.root === "string" ? body.root : "";
-      if (
-        !listProjects(hub.db)
-          .find((x) => x.id === p.id)
-          ?.roots.some((r) => r.root === root)
-      )
-        return send(res, 400, { error: `not a root of ${p.name}` });
-      const r = forgetRoot(hub.db, root, { drop: body.drop === true });
-      recheckScopes();
-      const at = Date.now();
-      for (const file of r.archived) archivedInMemory(sessionId(file), at);
-      log("project-forget-root", p.id, root, r.status);
-      if (r.status === "dropped")
-        return done(
-          `Forgot ${root}. Its pages stay in ${r.project}, archived; their notes are kept.`,
-        );
-      if (r.again)
-        return done(
-          `${root} is a folder of ${r.again.project} again at once: it has a .git, or pages right in it and no project folder above.`,
-        );
-      return done(
-        `Forgot ${root}.${r.went.length ? ` Its pages moved to the projects their folders belong to.` : ""}`,
-      );
-    } catch (err) {
-      return send(res, 400, { error: String((err as Error).message || err) });
-    }
+    return send(res, 404, { error: "not found" });
   }
 
   /**
@@ -3066,9 +2896,7 @@ ${FAVICON_LINK}
       });
       return send(res, 410, page, { "content-type": "text/html; charset=utf-8" });
     }
-    const existed = store.byFile(a.file);
     const s = store.ensure(a.file);
-    if (!existed) store.touch(s);
     const fragment = new URLSearchParams();
     const part = url.searchParams.get("part") || "";
     if (/^[A-Za-z_][\w$-]{0,199}$/.test(part)) fragment.set("part", part);
@@ -3102,9 +2930,9 @@ ${FAVICON_LINK}
    * People, for the hub's Settings → People: GET /hub/api/people lists the links
    * nobody has claimed and the devices; POST /hub/api/people/<id>/rename {name}, /scope {scope, page
    * or project}, /revoke, and /single-use (an old-style link gets a fresh single-use token).
-   * Requests, for People → Waiting and the hub header's count: GET /hub/api/people/requests;
+   * Requests, for People → Waiting and the count on the Settings link: GET /hub/api/people/requests;
    * POST /hub/api/people/requests/switch {on, project?}; POST /hub/api/people/requests/<id>/approve
-   * {scope?, project?, auto?, name?}, /deny, /block. Settings → People → New link: POST /hub/api/people/share
+   * {scope?, project?, auto?, name?}, /deny, /block. The page's Share section → New link: POST /hub/api/people/share
    * {page (a copy's id), name, scope?, project?, auto?} (auto left out: the owner's default). Settings →
    * Network → Names from Tailscale: POST /hub/api/people/tailscale {login, name?, scope (all or
    * project), project?, auto?} lets a Tailscale login in without a link. The owner's only.
@@ -3240,7 +3068,7 @@ ${FAVICON_LINK}
       const ownerPath =
         url.pathname.startsWith("/api/") ||
         url.pathname === "/" ||
-        url.pathname === "/notes" ||
+        OLD_HUB_PATHS.has(url.pathname) ||
         url.pathname === MANIFEST_PATH ||
         url.pathname.startsWith("/hub/");
       if (
@@ -3300,9 +3128,9 @@ ${FAVICON_LINK}
         );
       return signIn(res, url, "login");
     }
-    // The hub lists every page and every note: the owner's only.
+    // The home page lists every page: the owner's only.
     const ownerOnly =
-      url.pathname === "/" || url.pathname === "/notes" || url.pathname.startsWith("/hub/");
+      url.pathname === "/" || OLD_HUB_PATHS.has(url.pathname) || url.pathname.startsWith("/hub/");
     if (ownerOnly && !isOwner(req)) return refuse(req, res, 403, "Owner only", notOwner(req));
     // An owner who keeps using a browser stays signed in: each page they open renews the cookie.
     if (req.method === "GET" && opensAsPage(req) && isOwner(req))
@@ -3330,10 +3158,8 @@ ${FAVICON_LINK}
     if (ownerOnly && url.pathname !== "/hub/api/pulse") activity();
     if (url.pathname === "/")
       return send(res, 200, hubShell(), { "content-type": "text/html; charset=utf-8" });
-    // The Notes view moved into the shell; its old links (People's per-device link among them) keep their filters.
-    if (url.pathname === "/notes") {
-      url.searchParams.set("view", "notes");
-      res.writeHead(302, { location: `/?${url.searchParams}` });
+    if (OLD_HUB_PATHS.has(url.pathname)) {
+      res.writeHead(302, { location: "/" });
       return res.end();
     }
     if (archiveId !== null) return hubArchive(res, archiveId);
@@ -3365,7 +3191,7 @@ ${FAVICON_LINK}
     const held = boot ? store.get(m[1]) : null;
     const known = boot ? (held ?? hub.artifact(m[1])) : null;
     if (known && !fs.existsSync(known.file)) return send(res, 410, { missing: true });
-    if (known && !held && !preload) store.touch(store.ensure(known.file));
+    if (known && !held && !preload) store.ensure(known.file);
     const s = store.get(m[1]);
     if (!s) {
       if (boot) return send(res, 404, { error: "no such page" });

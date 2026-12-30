@@ -299,6 +299,57 @@ function broad(dir: string): boolean {
   );
 }
 
+/** Whether `dir` is a temporary folder or inside one. */
+function temporary(dir: string): boolean {
+  return [os.tmpdir(), "/tmp", "/private/tmp", "/var/tmp", "/dev/shm"].some((t) =>
+    within(canonicalFile(t), dir),
+  );
+}
+
+/** Whether a root makes its project one the owner knows: assigned, or a repository that is not in a temporary folder. (A `folder` root is a guess of 0.10 to 0.24.) */
+const ownRoot = (r: Pick<RootRow, "root" | "kind">): boolean =>
+  r.kind === "assigned" ||
+  (!temporary(r.root) && ((r.kind as string) !== "folder" || dotGit(r.root) !== null));
+
+/** The projects the owner's list shows and filters by, by name. */
+export function ownProjects(db: sqlite.DatabaseSync): { id: string; name: string }[] {
+  const own = new Set(
+    allRoots(db)
+      .filter(ownRoot)
+      .map((r) => r.project_id),
+  );
+  return (
+    db
+      .prepare("SELECT id, name FROM projects ORDER BY name COLLATE NOCASE, created_at")
+      .all() as unknown as { id: string; name: string }[]
+  ).filter((p) => own.has(p.id));
+}
+
+/**
+ * Note which project the chat behind an artifact works in: its starting folder's repository, else its last folder's. The page's
+ * first author decides, and it stays decided. It is only what the owner's list shows: who may see or poll the page goes by the page's own folder.
+ */
+export function fileByChat(db: sqlite.DatabaseSync, artifactId: string): void {
+  const chats = db
+    .prepare(
+      `SELECT s.start_cwd, s.cwd FROM page_sessions w JOIN agent_sessions s ON s.id = w.agent_session_id JOIN artifacts a ON a.id = w.artifact_id
+       WHERE a.id = ? AND a.chat_project_id IS NULL AND w.role <> 'listener' ORDER BY w.role = 'author' DESC, w.at`,
+    )
+    .all(artifactId) as unknown as { start_cwd: string | null; cwd: string | null }[];
+  for (const folder of chats.flatMap((c) => [c.start_cwd, c.cwd])) {
+    if (!folder || !fs.existsSync(folder)) continue;
+    const dir = canonicalFile(folder);
+    const found = lookup(allRoots(db), dir);
+    const root = found && ("row" in found ? found.row : { root: found.at, kind: "git" as const });
+    if (!root || broad(root.root) || !ownRoot(root)) continue;
+    db.prepare("UPDATE artifacts SET chat_project_id = ? WHERE id = ?").run(
+      resolveDir(db, dir)?.projectId ?? null,
+      artifactId,
+    );
+    return;
+  }
+}
+
 /** What holds a folder, walking up from it: the first stored root, else the first folder with a `.git`, else nothing. */
 function lookup(
   roots: RootRow[],
@@ -1045,6 +1096,10 @@ export function mergeProjects(db: sqlite.DatabaseSync, a: string, b: string): Pr
     );
     // Pages moved into the merged project are now in the one that stays.
     db.prepare("UPDATE page_moves SET project_id = ? WHERE project_id = ?").run(into.id, from.id);
+    db.prepare("UPDATE artifacts SET chat_project_id = ? WHERE chat_project_id = ?").run(
+      into.id,
+      from.id,
+    );
     settlePrefixes(db, into.id);
     rekey(db, null, into.id);
     for (const r of db

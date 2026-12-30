@@ -1,8 +1,7 @@
-// The one ⋯ menu of a page, on a sidebar row and on the review page. `PAGE_MENU` is the full order; a surface hands over
+// The one ⋯ menu of a page, on a row of the list and on the review page. `PAGE_MENU` is the full order; a surface hands over
 // only the items that apply to it now, so a later feature adds an item to its slot and nothing here changes.
-import { Fragment, useState } from "react";
-import type { ComponentType, DragEvent, MouseEvent, ReactElement, ReactNode } from "react";
-import type { PageDrag } from "./page-drag.ts";
+import { Fragment } from "react";
+import type { ReactElement, ReactNode } from "react";
 import {
   Archive,
   ArchiveRestore,
@@ -242,76 +241,18 @@ const DOTS = (
   </svg>
 );
 
-/** A page row's `li` with its ⋯ button (on the row's right edge) and its right-click menu: the sidebar's rows and the hub's lists. */
-export function MenuRow({
-  as: Item,
-  items,
-  name,
-  className,
-  drag,
-  menuOffset,
-  children,
-  "data-page": dataPage,
-}: {
-  as: ComponentType<{
-    className?: string;
-    onContextMenu?: (e: MouseEvent) => void;
-    draggable?: boolean;
-    onDragStart?: (e: DragEvent) => void;
-    onDragEnd?: (e: DragEvent) => void;
-    children?: ReactNode;
-    "data-page"?: string;
-  }>;
-  items: PageMenuItems | undefined;
-  /** The page's title: names the button. */
-  name: string;
-  className?: string;
-  /** Makes the row draggable onto a project (`pageDrag`). */
-  drag?: PageDrag;
-  /** Where the menu hangs from the ⋯ button (Radix `sideOffset`, `alignOffset`); 4px under it, its edge level, when absent. */
-  menuOffset?: { side: number; align: number };
-  children: ReactNode;
-  "data-page"?: string;
-}): ReactElement {
-  const [open, setOpen] = useState(false);
-  if (!items)
-    return (
-      <Item className={className} data-page={dataPage} {...drag}>
-        {children}
-      </Item>
-    );
+/** A row's ⋯ button and its menu. */
+export function RowMenu({ items, name }: { items: PageMenuItems; name: string }): ReactElement {
   return (
-    <Item
-      className={cn("group/row", className)}
-      data-page={dataPage}
-      {...drag}
-      onContextMenu={(e) => {
-        // The row's own menu, not the browser's; Shift+F10 and the Menu key come here too.
-        e.preventDefault();
-        setOpen(true);
-      }}
-    >
-      {children}
-      <DropdownMenu open={open} onOpenChange={setOpen}>
-        <DropdownMenuTrigger asChild>
-          <button
-            type="button"
-            data-sidebar="menu-action"
-            aria-label={`More actions for ${name}`}
-            className="row-menu-btn absolute top-1/2 right-1 grid size-6 -translate-y-1/2 place-items-center rounded-sm bg-[var(--muted)] text-[var(--foreground)] transition-opacity duration-(--dur-hover) group-focus-within/row:duration-0 group-hover/row:duration-0 hover:bg-[var(--border-strong)] focus-visible:opacity-100 data-[state=open]:opacity-100 group-hover/row:opacity-100 group-focus-within/row:opacity-100 md:opacity-0"
-          >
-            {DOTS}
-          </button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent
-          align="end"
-          sideOffset={menuOffset?.side ?? 4}
-          alignOffset={menuOffset?.align ?? 0}
-          className={cn(MENU, "w-59")}
-        >
-          <PageMenuList items={items} />
-        </DropdownMenuContent>
-      </DropdownMenu>
-    </Item>
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button type="button" className="icon-btn" aria-label={`More actions for ${name}`}>
+          {DOTS}
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className={cn(MENU, "w-59")}>
+        <PageMenuList items={items} className="max-xs:h-[var(--touch)]" />
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }

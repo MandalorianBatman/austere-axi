@@ -179,7 +179,6 @@ test("the hub records the author and held status, and filters on the author", as
       hub.notes({ author: "owner" }).map((n) => n.id),
       ["i1"],
     );
-    assert.deepEqual(hub.authors(), ["Ana", "Bo"]);
     assert.equal(hub.list()[0].held, 1);
     assert.equal(hub.notes({ status: "unanswered" }).length, 3, "held notes count as unanswered");
 
@@ -1750,21 +1749,18 @@ test("a link is claimed by the first browser only: a second is refused, and the 
       false,
       "a claimed link leaves the links",
     );
-    const mine = await request<{ notes: { text: string; device_id: string }[] }>(
-      srv.port,
-      "GET",
-      `/hub/api/notes?device=${device.id}`,
-    );
-    assert.deepEqual(
-      mine.data.notes.map((n) => [n.text, n.device_id]),
-      [["from Ivy's laptop", device.id]],
-    );
-    const others = await request<{ notes: unknown[] }>(
-      srv.port,
-      "GET",
-      "/hub/api/notes?device=d0000000000",
-    );
-    assert.deepEqual(others.data.notes, []);
+    const notes = new DatabaseSync(path.join(srv.state, "hub.db"), { readOnly: true });
+    try {
+      assert.deepEqual(
+        notes
+          .prepare("SELECT text FROM items WHERE device_id = ?")
+          .all(device.id)
+          .map((n) => n.text),
+        ["from Ivy's laptop"],
+      );
+    } finally {
+      notes.close();
+    }
   } finally {
     await request(srv.port, "POST", "/api/share/revoke", { body: { key: "Ivy" } });
     await request(srv.port, "POST", `/s/${id}/discard`, {
@@ -1969,31 +1965,21 @@ test("the page menu's Share and People: owner-only, and narrowing a device's sco
   }
 });
 
-test("a project merge from Settings closes the open streams of a reviewer whose project the page left", async () => {
+test("moving a page out of a project closes the open streams of a reviewer let into that project", async () => {
   const origin = `http://127.0.0.1:${srv.port}`;
   const e = projectPage("epsilon", "e");
-  const z = projectPage("zeta", "z");
   const ide = await openPage(e);
-  await openPage(z);
   const made = await shareAs(e, "Pia", { scope: "project" });
   assert.equal(made.status, 200, JSON.stringify(made.data));
   const pia = await claimLink(srv.port, made.data.link);
   const live = stream(srv.port, `/s/${ide}/events`, { cookie: pia });
   try {
     assert.ok(await until(() => live.events.some((ev) => ev.name === "snapshot")));
-    const projects = (
-      await request<{ projects: { id: string; name: string }[] }>(
-        srv.port,
-        "GET",
-        "/hub/api/projects",
-      )
-    ).data.projects;
-    const [eps, zet] = ["epsilon", "zeta"].map((n) => projects.find((p) => p.name === n)!.id);
-    const merged = await request(srv.port, "POST", `/hub/api/projects/${zet}/merge`, {
-      body: { from: eps },
+    const moved = await request(srv.port, "POST", `/hub/api/page/${ide}/move`, {
+      body: { move: { project: null } },
       headers: { origin },
     });
-    assert.equal(merged.status, 200, JSON.stringify(merged.data));
+    assert.equal(moved.status, 200, JSON.stringify(moved.data));
     assert.ok(
       await until(() => live.isEnded()),
       "the page left Pia's project: its stream is closed at once",

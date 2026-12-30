@@ -14,7 +14,7 @@ What austere-axi is and how to start: the [project README](../README.md).
 | [Report pages](report-pages.md) | A backtest report as a page: components, layout, the patch-only flow after a form, token cost for long charts, and what does not work yet |
 | [Writing a pack](writing-a-pack.md) | From scaffold to `npm publish`: the pack API, rendering (theme, Edit, click targets), `DiagramFrame`, CI |
 | [Team review](team-review.md) | `share`: teammates on your tailnet or local network review a page under their own name; access requests |
-| [Hub](hub.md) | Home page over every review and note: views, projects and moving pages, Settings (Appearance among them); `server install` for an always-on server (Linux, macOS, Windows), also behind a reverse proxy |
+| [Home page (hub)](hub.md) | The list of every page and the chat that made it, search, projects and moving pages, notifications, Settings; `server install` for an always-on server (Linux, macOS, Windows), also behind a reverse proxy |
 | [Docker](docker.md) | The review server in a Linux container: `compose.yaml`, host network and PIDs, limits |
 | [GitHub Action](github-action.md) | Check and export review pages on every pull request |
 | [Security](security.md) | Server binding, owner key and browser sign-in, state files, share links and access requests, page sandbox, packs, telemetry |

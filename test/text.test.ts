@@ -293,9 +293,10 @@ test("find: a copy whose file is gone does not hide the same statement in a copy
     hub.register({ id: "dddddddddddd", file: gone, title: "Plan", at: 2 });
     // One page, two copies; the newer one's file was deleted.
     db.exec("UPDATE artifacts SET page_id = 'p1'");
-    for (const id of ["cccccccccccc", "dddddddddddd"])
+    for (const [at, id] of ["cccccccccccc", "dddddddddddd"].entries())
       recordRevision(db, id, html('root = Stack([a])\na = TextContent("shared rollout words")'), {
         source: "patch",
+        at: at + 1,
       });
     assert.deepEqual(
       findStatements(db, "rollout").hits.map((h) => [h.file, h.statement]),

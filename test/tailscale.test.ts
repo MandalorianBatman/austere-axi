@@ -435,23 +435,14 @@ describe(
       const refused: [string, string, Record<string, string>][] = [
         ["/", "the hub", { cookie: ownerCookie }],
         ["/hub/api/settings", "Settings", { cookie: ownerCookie }],
-        // The review page's sidebar reads these: a page on this listener has no way to get them.
-        ["/hub/api/projects", "the sidebar's projects", { cookie: ownerCookie }],
-        ["/hub/api/pages", "the sidebar's pages", { cookie: ownerCookie }],
-        ["/hub/api/shared", "the sidebar's shared pages", { cookie: ownerCookie }],
-        ["/hub/api/sidebar", "the sidebar data", { cookie: ownerCookie }],
-        ["/hub/api/pulse", "the hub's pulse", { cookie: ownerCookie }],
+        // The owner's app reads these: a page on this listener has no way to get them.
+        ["/hub/api/pages", "the list", { cookie: ownerCookie }],
+        ["/hub/api/search?q=a", "search", { cookie: ownerCookie }],
+        [`/hub/api/page/${id}`, "a page's summary", { cookie: ownerCookie }],
+        ["/hub/api/pulse", "the pulse", { cookie: ownerCookie }],
         // The installable app is the owner's: a browser asks for its manifest without a cookie.
         ["/manifest.webmanifest", "the app's manifest", {}],
-        [
-          "/hub/api/sidebar/project/proj0?after=1.a",
-          "a project's next sidebar pages",
-          { cookie: ownerCookie },
-        ],
-        [`/hub/api/page/${id}/pin`, "Pin", { cookie: ownerCookie }],
-        [`/hub/api/page/${id}/unpin`, "Unpin", { cookie: ownerCookie }],
         [`/hub/api/page/${id}/move`, "Move to a project", { cookie: ownerCookie }],
-        ["/hub/api/pins/order", "Reorder pins", { cookie: ownerCookie }],
         [`/s/${id}`, "the page with the owner cookie", { cookie: ownerCookie }],
         [`/s/${id}/boot`, "a page's boot with the owner cookie", { cookie: ownerCookie }],
         [`/s/${id}?key=${srv.owner["x-austere-key"]}`, "the owner's key link", {}],

@@ -1,213 +1,65 @@
-// The hub shell's JSON API (`/hub/api/*`): what the server (src/cli/hub-api.ts) sends the
-// owner's hub (src/chrome/shell.tsx) and the owner's review header (src/chrome/review-nav.ts). Types only:
+// The home page's JSON API (`/hub/api/*`): what the server (src/cli/hub-api.ts) sends the
+// owner's app (src/chrome/shell.tsx) and the owner's review header (src/chrome/review-nav.ts). Types only:
 // every route is the owner's, behind the owner cookie.
 
-/** Who takes a page's unanswered notes: an agent polling it, or nobody yet. */
-export type Taker = "listening" | "nobody";
+/** Which pages a list holds: opened for review and not archived, or archived. */
+export type PagesView = "open" | "archived";
 
-/** The inbox group a page is in. A page that needs the owner is never in another group. */
-export type Group = "needs_you" | "waiting_on_agent" | "quiet";
+/**
+ * Why a page is where it is in the list, the first that holds. For the owner: `asks` (a form or a button nobody answered since
+ * the page last changed), `held` (a teammate's notes wait for release), `new` (never opened), `changed` (since they looked).
+ * For an agent: `notes` (unanswered). Else `quiet`.
+ */
+export type PageStatus = "asks" | "held" | "new" | "changed" | "notes" | "quiet";
 
-/** Which copies `pages` lists: opened for review and not archived, every copy, or archived ones. */
-export type PagesView = "open" | "all" | "archived";
-
-/** One copy of a page: the file in one root (a worktree), with its own notes and history. */
+/** One copy of a page: the file in one root (a worktree). */
 export interface ShellCopy {
   id: string;
-  file: string;
-  root: string;
   /** The root's branch, else its folder's name. */
   label: string;
-  title: string | null;
-  updated_at: number;
   missing: boolean;
   archived: boolean;
-  /** Only checked or patched, never opened for review. */
-  checked: boolean;
-  open: number;
-  received: number;
-  addressed: number;
-  held: number;
-  /** open + received + held */
+  /** Its notes no agent answered. */
   unanswered: number;
-  /** The newest revision, 0 before the first. */
-  rev: number;
-  /** The newest revision the owner had the page open on, 0 when never. */
-  viewed_rev: number;
-  /** Revisions since the owner last looked: 0 when they saw the newest one, or never opened it. */
-  changed: number;
-  /** An agent is polling for this copy's notes. */
-  listening: boolean;
 }
 
-/** One page (a path in a project) with its copies and the attention fields, computed on the server. */
+/** One page (a path in a project), its copies taken together. */
 export interface ShellPage {
   id: string;
-  /** Null, with `project`, for a page outside git and every `project add` root. */
+  /** Where the owner moved it, else its own repository, else the one its chat works in; null for none. */
   project_id: string | null;
   project: string | null;
+  /** The project a teammate let into "every page in the project" is let in by: where the owner moved it, else its own folder's. Never its chat's. */
+  access_project_id: string | null;
   rel_path: string;
   title: string | null;
-  updated_at: number;
-  /** The newest of its last activity and its newest revision. */
-  activity: number;
-  /** The copy the title opens: the newest whose file is there, else the newest. */
+  /** When its content, a note or a reply last changed. */
+  changed_at: number;
+  /** The copy a click opens: the one its status is about, else the newest whose file is there. */
   open_id: string;
-  /** Chip order: copies with unanswered notes first, then one an agent listens on, then the newest. */
   copies: ShellCopy[];
-  unanswered: number;
-  addressed: number;
+  status: PageStatus;
+  /** Versions since the owner looked, held notes and notes no agent answered (held ones included), over every copy. */
+  versions: number;
   held: number;
-  /** Revisions since the owner looked, or held notes. */
-  needs_you: boolean;
-  /** Revisions since the owner looked, summed over copies. */
-  changed: number;
-  /** Unanswered notes the agent can take (open or received; held ones wait for the owner). */
-  waiting_on_agent: boolean;
-  /** Who takes them; null when nothing waits on an agent. */
-  taker: Taker | null;
-  group: Group;
-}
-
-/** How many pages each view of `pages` shows, for one project. */
-export interface ViewCounts {
-  open: number;
-  everything: number;
-  archived: number;
-  /** Pages with a copy only checked, never opened for review, and not archived. */
-  checked: number;
-}
-
-/** GET /hub/api/projects */
-export interface ProjectSummary {
-  id: string;
-  name: string;
-  /** Main root first. */
-  roots: string[];
-  /** An older project of the same repository: the command that merges them. */
-  same_as: { id: string; name: string; merge: string } | null;
-  /** Pages open for review (not archived), unanswered notes on them, and how many need the owner. */
-  pages: number;
   unanswered: number;
-  needs_you: number;
+  /** The owner never opened it. */
+  unopened: boolean;
+  /** An agent is polling for its notes. */
+  listening: boolean;
+  /** The chat that last wrote the copy a click opens; null when none is known. */
+  chat: ChatSummary | null;
 }
 
-export interface ProjectsResponse {
-  projects: ProjectSummary[];
-}
-
-/** GET /hub/api/pages?project=&view=open|all|archived */
+/** GET /hub/api/pages?view=open|archived : every page of the view, the last changed first. */
 export interface PagesResponse {
   view: PagesView;
-  /** The project filtered on; `id` is empty when `?project=` matched nothing. Null for every project. */
-  project: { id: string; name: string; ref: string } | null;
   pages: ShellPage[];
-  counts: ViewCounts;
+  /** Every project a page can be moved to, by name. */
+  projects: { id: string; name: string }[];
+  /** Copies opened for review whose file is gone: what "Archive missing pages" puts away. */
+  missing: number;
 }
-
-/** One unanswered item of a note, for the inbox. */
-export interface NoteSummary {
-  id: string;
-  artifact_id: string;
-  at: number;
-  kind: string;
-  target: string | null;
-  text: string | null;
-  status: string;
-  /** "" for the owner. */
-  author: string;
-  label: string;
-}
-
-export interface InboxPage extends ShellPage {
-  /** Its newest unanswered notes (at most 3), over every copy. */
-  notes: NoteSummary[];
-}
-
-/** GET /hub/api/inbox?project= : pages opened for review, not archived, by group; newest activity first in each. */
-export interface InboxResponse {
-  project: { id: string; name: string; ref: string } | null;
-  needs_you: InboxPage[];
-  waiting_on_agent: InboxPage[];
-  quiet: InboxPage[];
-  /** Reviewer notes held for the owner's release, over every page in the inbox. */
-  held: number;
-}
-
-/**
- * Why a page is in its group. needs_you: `changed` (wins), `held_notes`. waiting_on_agent: who takes the
- * notes, as `Taker`. quiet: `quiet`. A client treats a value it does not know as plain text: later tickets may add values.
- */
-export type SidebarReason = "changed" | "held_notes" | "listening" | "nobody" | "quiet";
-
-/** One inbox row of the sidebar. Later tickets add fields; a client ignores the ones it does not know. */
-export interface SidebarRow {
-  /** The page's id. */
-  id: string;
-  /** The copy the row opens (`/hub/open/<open_id>`). */
-  open_id: string;
-  title: string | null;
-  rel_path: string;
-  project_id: string | null;
-  project: string | null;
-  /** The newest of the page's last activity and its newest revision (ms): the time the row shows, and its order. */
-  activity: number;
-  group: Group;
-  reason: SidebarReason;
-  /** The agent made a revision the owner has not opened. */
-  unseen_version: boolean;
-}
-
-/** The sidebar's Inbox section: the head of the inbox (needs you, then waiting on agent, then quiet; newest activity first in each). */
-export interface SidebarInbox {
-  /** At most 10. */
-  rows: SidebarRow[];
-  /** Pages open for review, not archived: every row the inbox view would list. */
-  total: number;
-  /** How many of those need the owner (the inbox view's Needs you group), with or without a project. */
-  needs_you?: number;
-}
-
-/**
- * A run of one project's open pages, newest activity first (equal activity by page id).
- * The cursor is stable only for pages that stay in the same place: an archive between clicks, or a move of a row already
- * shown, skips and repeats nothing. A page below the cursor that gets new activity moves above it: Load more never returns
- * it, and the list is missing it until the sidebar is fetched again.
- */
-export interface SidebarProjectPage {
-  /** At most 5. */
-  rows: SidebarRow[];
-  /** Open pages of the project left to list from this point on, this run included (from the start: the project's open pages). */
-  total: number;
-  /** Pass as `?after=` to `GET /hub/api/sidebar/project/<id>` for the next 5; null when this run is the last. */
-  next: string | null;
-}
-
-/** One project in the sidebar: its name and its open pages (`total`, the first 5 as `rows`, `next`). */
-export interface SidebarProject extends SidebarProjectPage {
-  id: string;
-  name: string;
-}
-
-/** The sidebar's Projects section. */
-export interface SidebarProjects {
-  /** Projects with at least one open page, the one with the newest activity first. Projects with none are left out. */
-  items: SidebarProject[];
-  /** Every project, the hidden ones too: the N of "All N projects". */
-  total: number;
-}
-
-/**
- * GET /hub/api/sidebar : everything the owner's sidebar shows. Each section is one key; keys are only ever added.
- * The All pages count is `inbox.total` (the pages open for review); the pending access requests are `waiting.length` of GET /hub/api/people/requests.
- */
-export interface SidebarResponse {
-  inbox: SidebarInbox;
-  projects: SidebarProjects;
-}
-
-/** GET /hub/api/sidebar/project/<id>?after=<cursor> : the next 5 open pages of a project. 404 for an unknown project, 400 for a cursor that is not a `next` it gave. */
-export type SidebarProjectMoreResponse = SidebarProjectPage;
 
 /**
  * GET /hub/api/pulse : whether anything the hub lists may have changed. The owner's app asks every `HubBoot.pulse` ms
@@ -238,7 +90,7 @@ export interface PartHit {
   snippet: string;
 }
 
-/** GET /hub/api/search?q= : pages by title, path or project; parts by their text (the content index). */
+/** GET /hub/api/search?q= : pages by title, path, project or chat name; parts by their text (the content index). */
 export interface SearchResponse {
   q: string;
   pages: ShellPage[];
@@ -259,25 +111,6 @@ export interface CopySummary {
   viewed_rev: number;
 }
 
-/** One item of a note in the Notes view. */
-export interface NoteRow extends NoteSummary {
-  device_id: string | null;
-  remote: boolean;
-  title: string | null;
-  file: string;
-  project: string | null;
-  project_id: string | null;
-}
-
-/** GET /hub/api/notes?q=&status=&project=&author=&device= */
-export interface NotesResponse {
-  notes: NoteRow[];
-  /** Reviewer names with notes. */
-  authors: string[];
-  device: { id: string; name: string } | null;
-  project: { id: string; name: string; ref: string } | null;
-}
-
 /**
  * POST /hub/api/page/<copy id>/archive and /unarchive, body `{ids?}`. Without ids: archive every open copy of the
  * page, or unarchive every archived one. With ids (copies of that page): exactly those, as Undo does with `ids` below.
@@ -288,7 +121,7 @@ export interface ArchiveResult {
   ids: string[];
 }
 
-/** Where the owner moved a page: a project's id (`SidebarProject.id`), or null for "No project". */
+/** Where the owner moved a page: a project's id, or null for "No project". */
 export interface PageMove {
   project: string | null;
 }
@@ -339,14 +172,6 @@ export interface AlwaysOn {
   idle_minutes: number | null;
 }
 
-/** A page someone has open now, and who: the owner's tabs and reviewers' devices, by name. */
-export interface PageViewers {
-  id: string;
-  title: string;
-  file: string;
-  viewers: { name: string; role: "owner" | "reviewer" }[];
-}
-
 /** GET /hub/api/settings */
 export interface SettingsResponse {
   network: {
@@ -364,14 +189,9 @@ export interface SettingsResponse {
   review: {
     /** A new reviewer's notes go straight to the agent (true) or wait for the owner (false, the default). */
     auto: boolean;
-    viewing: PageViewers[];
   };
-  /** Settings → Appearance: the owner's theme for the hub and their review pages. */
+  /** Settings → Theme: the owner's, for the list and their review pages. */
   appearance: { theme: ThemeChoice };
-  /** Copies opened for review whose file is gone: what "Archive missing pages" puts away. */
-  missing: number;
-  /** Project folders (roots) that are gone from disk: forgetting one archives its pages (`project forget-root --drop`). */
-  gone_folders: string[];
   about: {
     version: string;
     state_dir: string;
@@ -381,11 +201,10 @@ export interface SettingsResponse {
 }
 
 /**
- * POST /hub/api/settings/review {auto}; POST /hub/api/projects/<id>/rename {name}, /merge {from} (`from`'s roots and
- * pages move into <id>), /forget-root {root, drop?}; POST /hub/api/projects/archive-missing {project?}.
+ * POST /hub/api/settings/review {auto}, /settings/appearance {theme}, /settings/network {lan}; POST /hub/api/archive-missing.
  * `message`: what changed, in words, for the page's status line.
  */
-export interface ProjectActionResult {
+export interface ActionResult {
   ok: true;
   message: string;
 }
@@ -398,7 +217,6 @@ export type ThemeChoice = "system" | "dark" | "light";
 
 /** What the server writes into the hub page as `window.__AUSTERE_HUB__`. */
 export interface HubBoot {
-  version: string;
   home: string;
   sep: string;
   /** The theme; absent (or anything else) is "system". The page's `<html data-theme>` should say the same. */

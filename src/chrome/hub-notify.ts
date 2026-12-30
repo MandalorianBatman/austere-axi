@@ -1,7 +1,7 @@
 // Desktop notifications from the owner's app. Off until the owner switches them on in Settings → Notifications: the
 // browser's permission prompt opens from that click and from nowhere else. The choice is this browser's (localStorage),
 // as the permission is: another browser, or the same hub at another address, starts off.
-import { store, stored } from "./side-state.ts";
+import { LS } from "./review-env.ts";
 
 /** Whether the owner switched notifications on in this browser. */
 const NOTIFY = "austere:hub:notify";
@@ -21,7 +21,7 @@ const supported = (): boolean => typeof Notification === "function" && window.is
 export function notifyState(): NotifyState {
   if (!supported()) return "unavailable";
   if (Notification.permission === "denied") return "blocked";
-  return Notification.permission === "granted" && stored<boolean>(NOTIFY, false) ? "on" : "off";
+  return Notification.permission === "granted" && LS.get(NOTIFY, false) ? "on" : "off";
 }
 
 /**
@@ -30,14 +30,14 @@ export function notifyState(): NotifyState {
  */
 export async function setNotify(on: boolean): Promise<NotifyState> {
   if (!on || !supported()) {
-    store(NOTIFY, false);
+    LS.set(NOTIFY, false);
     return notifyState();
   }
   const permission =
     Notification.permission === "default"
       ? await Notification.requestPermission().catch(() => "default" as const)
       : Notification.permission;
-  store(NOTIFY, permission === "granted");
+  LS.set(NOTIFY, permission === "granted");
   return notifyState();
 }
 

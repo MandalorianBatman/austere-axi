@@ -109,7 +109,7 @@ export function missingPage(
 <style>
 ${STYLE}</style></head>
 <body><main>
-<header><p class="brand">${markTile(18)}austere-axi hub<small>${escapeHtml(version)}</small></p><nav class="nav" aria-label="Hub"><a href="/?view=pages">Pages</a><a href="/?view=notes">Notes</a></nav></header>
+<header><p class="brand">${markTile(18)}austere-axi hub<small>${escapeHtml(version)}</small></p><nav class="nav" aria-label="Hub"><a href="/">All pages</a></nav></header>
 <section class="card" aria-labelledby="copy-h">
 <div class="head"><div class="tl"><h1 id="copy-h">${escapeHtml(copy.title || path.basename(copy.file))}</h1><span class="pill">File missing</span></div>
 <p class="meta">${escapeHtml(where)} · last activity ${escapeHtml(when(copy.updated_at))}</p></div>

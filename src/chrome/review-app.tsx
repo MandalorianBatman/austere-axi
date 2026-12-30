@@ -1,10 +1,9 @@
 // The review page: the artifact frame and, beside it, the side panel (the page's properties and the notes). Panels read the store (review-store.ts).
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useState } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import type { ReactElement } from "react";
-import { Menu, PanelLeft } from "lucide-react";
-import { OWNER, enterPage, leavePage, shortcut } from "./review-env.ts";
+import { OWNER, enterPage, leavePage } from "./review-env.ts";
 import { startPage } from "./review-start.ts";
 import type { Boot } from "./review-types.ts";
 import { useBanner } from "./review-banner.ts";
@@ -20,7 +19,7 @@ import { HistoryPanel } from "./review-history-panel.tsx";
 import { LogoMark } from "./logo-mark.tsx";
 import { useNarrow, useRootClass } from "./review-hooks.ts";
 import { Log } from "./review-log.tsx";
-import { OwnerNav } from "./review-nav.tsx";
+import { BarNav, OwnerNav } from "./review-nav.tsx";
 import { Queue } from "./review-queue.tsx";
 import { PanelHead, SheetToggle, useCovered } from "./review-tabs.tsx";
 import { PanelToggle, PanelTop } from "./review-panel.tsx";
@@ -36,8 +35,7 @@ import {
 } from "./review-viewer.tsx";
 import { Button } from "@/chrome/ui/button";
 import { Sheet, SheetContent, SheetTitle } from "@/chrome/ui/sheet";
-import { useSidebar } from "@/chrome/ui/sidebar";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/chrome/ui/tooltip";
+import { TooltipProvider } from "@/chrome/ui/tooltip";
 
 /** What the page says above the frame: a notice with its buttons, and short confirmations. */
 function Banner(): ReactElement {
@@ -65,61 +63,6 @@ function OwnerEffects(): null {
   useHistoryFeed();
   return null;
 }
-
-/**
- * The bar's toggle for the projects sidebar (Ctrl/Cmd+B too), as the hub's: under SHEET_BELOW it opens the sheet (on a
- * phone, a menu button); on a wide screen it is there only while the sidebar is folded (the sidebar's own header folds it).
- */
-function SideToggle(): ReactElement | null {
-  const { isMobile, state, open, openMobile, toggleSidebar } = useSidebar();
-  const btn = useRef<HTMLButtonElement>(null);
-  const was = useRef(state);
-  useEffect(() => {
-    const before = was.current;
-    was.current = state;
-    if (isMobile || before === state) return;
-    const active = document.activeElement;
-    const lost = !active || active === document.body;
-    // Opened from here (a press, Ctrl+B): this button is gone with the focus it had. The sidebar's fold button takes it.
-    if (state === "expanded") {
-      if (lost)
-        document
-          .querySelector<HTMLElement>('[data-slot="sidebar-container"] .side-collapse')
-          ?.focus();
-      return;
-    }
-    // Folded from inside the sidebar (its button, Ctrl+B): focus would stay in a part that is gone. It comes here.
-    if (lost || active.closest('[data-slot="sidebar-container"]')) btn.current?.focus();
-  }, [isMobile, state]);
-  if (!isMobile && state !== "collapsed") return null;
-  const label = `Toggle the projects sidebar (${shortcut("B")})`;
-  return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <Button
-          ref={btn}
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          data-sidebar="trigger"
-          className="side-toggle flex-none"
-          aria-controls="side"
-          aria-expanded={isMobile ? openMobile : open}
-          aria-keyshortcuts="Control+B Meta+B"
-          aria-label={label}
-          onClick={toggleSidebar}
-        >
-          <PanelLeft className="max-xs:hidden" aria-hidden="true" />
-          <Menu className="hidden max-xs:block" aria-hidden="true" />
-        </Button>
-      </TooltipTrigger>
-      <TooltipContent>{label}</TooltipContent>
-    </Tooltip>
-  );
-}
-
-/** The review header needs about 900 px of its own: under this width the sidebar is a sheet over the page, not a column. */
-export const SHEET_BELOW = 1100;
 
 function App({ inApp }: { inApp: boolean }): ReactElement {
   useRootClass(
@@ -176,9 +119,10 @@ function App({ inApp }: { inApp: boolean }): ReactElement {
       <div className="app">
         <header className="bar">
           <div className="bar-start">
-            {OWNER ? <SideToggle /> : null}
-            {/* The owner's sidebar carries the name; a reviewer's page, which has none, starts with the mark. */}
-            {OWNER ? null : (
+            {/* The owner's bar starts with the way back to the list; a reviewer's, who has none, with the mark. */}
+            {OWNER ? (
+              <BarNav />
+            ) : (
               <span className="bar-mark flex-none" aria-hidden="true">
                 <LogoMark size={18} />
               </span>
@@ -214,7 +158,7 @@ function App({ inApp }: { inApp: boolean }): ReactElement {
           </PanelBoundary>
         ) : null}
         {OWNER ? (
-          <PanelBoundary name="The page switcher">
+          <PanelBoundary name="The page's summary">
             <OwnerNav />
           </PanelBoundary>
         ) : null}
@@ -259,11 +203,11 @@ function App({ inApp }: { inApp: boolean }): ReactElement {
       </div>
     </>
   );
-  // In the owner's app the shell draws the sidebar and the skip link.
+  // In the owner's app the shell draws the skip link.
   if (inApp) return <TooltipProvider>{page}</TooltipProvider>;
   return (
     <TooltipProvider>
-      {/* First in the document, so it is the first Tab stop whatever the sidebar holds. */}
+      {/* First in the document, so it is the first Tab stop. */}
       <a className="skip-link" href="#content">
         Skip to the page
       </a>

@@ -20,10 +20,12 @@ export interface WatchApp {
   shown(): string | null;
 }
 
-/** Why a page needs the owner, each with a notification's second line: the most pressing first, as hub-reason.ts ranks them. */
+/** Why a page needs the owner, each with a notification's second line: the most pressing first, as the list ranks them. */
 const NEEDS: { is(p: ShellPage): boolean; says: string }[] = [
-  { is: (p) => p.changed > 0, says: "The agent changed it since you looked." },
+  { is: (p) => p.status === "asks", says: "It asks you something." },
   { is: (p) => p.held > 0, says: "A note is held for you to release." },
+  { is: (p) => p.status === "new", says: "It is a new page." },
+  { is: (p) => p.versions > 0, says: "The agent changed it since you looked." },
 ];
 
 /** The longest wait between two asks, while the server does not answer. */
@@ -68,7 +70,7 @@ async function ask(every: number, waited: number): Promise<void> {
     const moved = tick !== null && now.tick !== tick;
     // A restart is news to Settings too, which does not follow the pulse: the server it describes is another one.
     const restarted = run !== null && now.run !== run;
-    if (moved || restarted || (useHub.getState().sideStatus === "error" && retryDue()))
+    if (moved || restarted || (useHub.getState().status === "error" && retryDue()))
       reloadForPulse(restarted);
     tick = now.tick;
     run = now.run;
@@ -107,18 +109,18 @@ let read: ShellPage[] | null = null;
 let needed: Map<string, boolean[]> | null = null;
 
 function follow(s: ReturnType<typeof useHub.getState>, app: WatchApp): void {
-  // The number beside Inbox in the sidebar.
-  const count = needsYou(s);
+  // The size of the list's first group.
+  const count = s.pages.filter(needsYou).length;
   if (count !== counted) {
     counted = count;
     countTab(count);
     badge(count);
   }
-  if (s.sideStatus !== "ready" || s.sidePages === read) return;
-  read = s.sidePages;
+  if (s.status !== "ready" || s.pages === read) return;
+  read = s.pages;
   const now = new Map<string, boolean[]>();
-  for (const p of s.sidePages) {
-    if (!p.needs_you) continue;
+  for (const p of s.pages) {
+    if (!needsYou(p)) continue;
     const why = NEEDS.map((n) => n.is(p));
     now.set(p.id, why);
     // News is a need that was not there at the last read. One that went away (the owner looked at the page, released a
@@ -127,7 +129,7 @@ function follow(s: ReturnType<typeof useHub.getState>, app: WatchApp): void {
     const fresh = NEEDS.find((_, i) => why[i] && !before?.[i]);
     // Worth a notification: never on the first read, only when the read was the pulse's (not one the owner's own move
     // or change asked for), and not for the page they are looking at.
-    if (!needed || !fresh || s.sideCause !== "pulse" || looking(p, app.shown())) continue;
+    if (!needed || !fresh || s.cause !== "pulse" || looking(p, app.shown())) continue;
     // The address is this page's, fixed now: by the click another page may be the one on screen.
     const href = `/s/${p.open_id}`;
     notify(p.id, p.title || p.rel_path, fresh.says, () => app.open(href));
@@ -140,7 +142,7 @@ function follow(s: ReturnType<typeof useHub.getState>, app: WatchApp): void {
 export function startWatch(app: WatchApp): void {
   useHub.subscribe((s) => {
     // Only a read that lands sets "ready": whoever asked for it (the pulse, a try, the owner), the failure is over.
-    if (s.sideStatus === "ready") {
+    if (s.status === "ready") {
       retryIn = 1;
       answersSinceFailure = tries = 0;
     }

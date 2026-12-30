@@ -10,6 +10,8 @@
 
 <sub>A real review, about 30 seconds: [MP4](docs/demo.mp4) · [WebM](docs/demo.webm).</sub>
 
+**austere-axi is finished.** It does what it was made for, and no new features are planned. Bug reports are still welcome.
+
 **See it without installing anything:** [example pages](https://mandalorianbatman.github.io/austere-axi/gallery/) · [try it in your browser](https://mandalorianbatman.github.io/austere-axi/play/) · [website](https://mandalorianbatman.github.io/austere-axi/)
 
 ## The problem
@@ -53,17 +55,15 @@ Ask an AI coding agent (Claude Code, Codex, Cursor and the like) for a plan, a c
 
 ## What else it does
 
-- **Bring in a teammate.** On your own network, **New link** in the review page's Share section makes a link for one person. Their notes appear under their name; you see them first and choose which go to the agent. The hub's **Settings** also lets people ask for access and shows who has it ([Team review](docs/team-review.md), [Settings](docs/hub.md#settings)).
+- **Bring in a teammate.** On your own network, **New link** in the review page's Share section makes a link for one person. Their notes appear under their name; you see them first and choose which go to the agent. **Settings** on the home page also lets people ask for access and shows who has it ([Team review](docs/team-review.md), [Settings](docs/hub.md#settings)).
 - **Send a page to anyone.** **Download** in the review page's Share section saves it as one file that opens in any browser, offline, with nothing to install.
 - **Review from your phone.** The review page has a phone layout. Needs [Tailscale](https://tailscale.com) on computer and phone. [How it works](docs/how-it-works.md#the-review-loop).
 - **Nothing gets lost.** Every note is saved when you send it. If the agent is busy or your computer restarts, notes wait for the agent.
-- **Find old pages.** Ask your agent to open the austere home page ([Hub](docs/hub.md)):
-  - The inbox lists first the pages that need you: changed by the agent since you looked, or a teammate's notes waiting for you.
-  - Leave it open: the tab's title counts those pages, and it can notify you when one starts to need you. In Chrome or Edge it installs as an app with its own window ([While you are not looking](docs/hub.md#while-you-are-not-looking)).
-  - A sidebar lists your inbox and each project's open pages; search finds a page or any part of one. The same sidebar sits beside every review page.
-  - Drag a page onto a project to move it there.
-  - From a review page, the project name goes back home and Ctrl+K jumps to another page.
-  - To put a page away, choose Archive on its row or in its ⋯ menu.
+- **Find a page, and the chat that made it.** Ask your agent to open the austere home page ([Home page](docs/hub.md)). It is one list:
+  - First the pages that need you: they ask you something, changed since you looked, are new, or hold a teammate's notes for you. Then the ones waiting for an agent, then the rest by day.
+  - Each page names the agent chat that wrote it. **Reopen chat** copies the command that opens that chat again, so you can carry on where the page came from.
+  - **Ctrl+K** (**⌘K**) finds a page by its title, its text or its chat, from the list and from any review page.
+  - Leave it open: the tab's title counts the pages that need you, and it can notify you when one starts to. In Chrome or Edge it installs as an app with its own window ([While you are not looking](docs/hub.md#while-you-are-not-looking)).
 
 ## Get started
 
@@ -126,7 +126,7 @@ Details: [security guide](docs/security.md).
 
 - Attaching an image to a note.
 - Live data: a page is a snapshot.
-- Custom themes: dark and light only (Settings › Appearance).
+- Custom themes: dark and light only (Settings › Theme).
 
 ## Documentation
 

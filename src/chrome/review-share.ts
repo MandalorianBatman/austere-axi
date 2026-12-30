@@ -80,7 +80,7 @@ export function reachesHere(l: AccessSummary, here: ShellPage | undefined): bool
     return (
       l.scopeId === SID || l.scopeId === here?.id || !!here?.copies.some((c) => c.id === l.scopeId)
     );
-  return !!here && l.scopeId === here.project_id;
+  return !!here && l.scopeId === here.access_project_id;
 }
 
 /** Stops a named link (an unclaimed one) at once. */

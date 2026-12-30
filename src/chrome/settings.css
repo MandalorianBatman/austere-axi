@@ -1,8 +1,8 @@
-/* Settings (settings.tsx), inside the hub shell: the Hub-Settings artboard. Theme variables from src/theme/.
+/* Settings (settings.tsx), inside the home page. Theme variables from src/theme/.
    Generic hub classes (code, .meta, .summary, .empty) are restyled here only under .set-page.
    Controls (button, input, select, label) are the shadcn components: no native-element rules here.
    Spacing is Tailwind's 4px step (`--spacing`): layout gaps 1 2 3 4 6 8 12, inside a control also 0.5 1.5 2.5. */
-/* One 760px column under the view header (HubSettings): cards 16px apart. */
+/* One 760px column: cards 16px apart. */
 .set-page {
   display: flex;
   flex-direction: column;
@@ -58,61 +58,12 @@
   color: var(--secondary-foreground);
   font-weight: 400;
 }
-.set-mono {
-  font-family: var(--font-mono);
-}
 .set-req {
   color: var(--muted-foreground);
   font-weight: 400;
 }
 .warn {
   color: var(--warning);
-}
-
-/* ── the section menu: pills ── */
-/* One row that scrolls sideways when the pills do not fit, so a pill never wraps alone onto a second row. */
-.set-nav {
-  display: flex;
-  gap: calc(var(--spacing) * 2);
-  overflow-x: auto;
-  padding: calc(var(--spacing) * 0.5);
-  margin: calc(var(--spacing) * -0.5);
-  scrollbar-width: thin;
-}
-.set-nav a {
-  flex: none;
-  white-space: nowrap;
-  display: inline-flex;
-  align-items: center;
-  gap: calc(var(--spacing) * 1.5);
-  height: calc(var(--spacing) * 7);
-  padding: 0 calc(var(--spacing) * 2.5);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--pill);
-  color: var(--secondary-foreground);
-  font-size: var(--fs-sm);
-  font-weight: 500;
-  transition:
-    background-color var(--dur-hover) ease,
-    border-color var(--dur-hover) ease,
-    color var(--dur-hover) ease;
-}
-.set-nav a:hover,
-.set-nav a.waiting {
-  border-color: var(--border-strong);
-  background: var(--card);
-  color: var(--foreground);
-  text-decoration: none;
-}
-/* The count: the sidebar's pill. */
-.set-nav .n {
-  padding: 0 calc(var(--spacing) * 1.5);
-  border-radius: var(--pill);
-  background: var(--primary-soft);
-  color: var(--primary-hover);
-  font-size: var(--fs-xs);
-  line-height: 16px;
-  font-variant-numeric: tabular-nums;
 }
 
 /* ── cards and their parts ── */
@@ -123,12 +74,6 @@ section.set {
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
   background: var(--card);
-  /* Clear of the sticky 44px view header. */
-  scroll-margin-top: calc(44px + var(--spacing) * 3);
-}
-/* A section jumped to from the menu takes focus (tabindex -1) so the next Tab goes into it; the card needs no ring. */
-section.set:focus-visible {
-  outline: none;
 }
 .set-head {
   display: flex;
@@ -173,18 +118,6 @@ section.set:focus-visible {
 .set-part > h3:focus-visible {
   outline: none;
 }
-.set-foot {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: calc(var(--spacing) * 3);
-  padding: calc(var(--spacing) * 3) calc(var(--spacing) * 4);
-  border-top: 1px solid var(--border-subtle);
-  color: var(--muted-foreground);
-  font-size: var(--fs-sm);
-}
-
 /* The card's buttons (and those of Approve's popover): the artboards' btn. Default is ink (Approve, Create link),
    outline the plain btn, ghost has no edge. `sm` is the 28px btn, `xs` the 24px btn.sm (Deny, Approve). */
 :is(.set-page, .set-pop) [data-slot="button"] {
@@ -329,17 +262,12 @@ section.set:focus-visible {
   gap: calc(var(--spacing) * 0.5);
 }
 
-/* ── forms: new link, Tailscale login, local-network address ── */
-.new-link,
+/* ── forms: Tailscale login, local-network address ── */
 .login-form {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
   gap: calc(var(--spacing) * 3);
   align-items: end;
-}
-.set-form {
-  display: grid;
-  gap: calc(var(--spacing) * 2);
 }
 .field {
   display: grid;
@@ -353,9 +281,10 @@ section.set:focus-visible {
 ul.set-asks,
 ul.set-lines,
 ul.set-dev-list,
-ul.set-viewing,
 ul.plain {
   display: grid;
+  /* A long line is cut short or wraps; it never widens the page. */
+  grid-template-columns: minmax(0, 1fr);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -648,89 +577,16 @@ fieldset.modes legend {
 .set-opt .meta {
   grid-column: 2;
 }
-ul.set-viewing {
-  gap: calc(var(--spacing) * 2);
-}
-ul.set-viewing li {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: calc(var(--spacing) * 2);
-  min-width: 0;
-}
-ul.set-viewing .meta {
-  font-size: var(--fs);
-}
-
-/* ── About ── */
-dl.facts {
-  display: grid;
-  grid-template-columns: 110px minmax(0, 1fr);
-  gap: calc(var(--spacing) * 2) calc(var(--spacing) * 3);
-  margin: 0;
+/* The switches of single projects, folded. */
+.set-more > summary {
   padding: calc(var(--spacing) * 3) calc(var(--spacing) * 4);
   border-top: 1px solid var(--border-subtle);
+  color: var(--secondary-foreground);
+  cursor: pointer;
 }
-dl.facts dt {
-  color: var(--muted-foreground);
-}
-dl.facts dd {
-  min-width: 0;
-  margin: 0;
-  font: var(--fs-sm) var(--font-mono);
-  overflow-wrap: anywhere;
-}
-
-/* ── Projects ── */
-ul.set-flush > li.set-line {
-  padding: calc(var(--spacing) * 3) calc(var(--spacing) * 4);
-  border-top: 1px solid var(--border-subtle);
-}
-/* A project: the muted folder, its name over a mono meta line, "N open" at the right, Rename after it. */
-li.set-proj {
-  flex-wrap: nowrap;
-}
-.set-proj .set-who {
-  flex: 1 1 0;
-}
-.set-proj-icon {
-  flex: none;
-  color: var(--muted-foreground);
-}
-.set-count {
-  flex: none;
-  color: var(--muted-foreground);
-  font-size: var(--fs-xs);
-  line-height: 15px;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-@media (hover: hover) and (pointer: fine) {
-  .set-proj .set-rename {
-    opacity: 0;
-  }
-  .set-proj:is(:hover, :focus-within) .set-rename {
-    opacity: 1;
-  }
-}
-/* Several folders, or a gone one: one mono line each, with Forget. */
-ul.folders {
+.set-about {
   display: grid;
-  gap: calc(var(--spacing) * 1);
-}
-ul.folders li {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
   gap: calc(var(--spacing) * 2);
-  min-width: 0;
-}
-.set-gone {
-  color: var(--destructive);
-  font-size: var(--fs-xs);
-}
-.set-page p.same {
-  margin-top: calc(var(--spacing) * 1);
 }
 
 /* ── narrow screens ── */
@@ -738,19 +594,11 @@ ul.folders li {
   .set-page {
     padding: calc(var(--spacing) * 4) calc(var(--spacing) * 4) calc(var(--spacing) * 8);
   }
-  .new-link,
   .login-form {
     grid-template-columns: minmax(0, 1fr);
   }
   .set-opt {
     align-items: center;
-  }
-  dl.facts {
-    grid-template-columns: minmax(0, 1fr);
-    gap: calc(var(--spacing) * 1);
-  }
-  dl.facts dd {
-    margin-bottom: calc(var(--spacing) * 2);
   }
 }
 
@@ -763,14 +611,9 @@ ul.folders li {
   .set-head,
   .set-part,
   .set-block,
-  .set-foot,
   .set-ask,
   .switch.set-switch-row,
-  fieldset.modes,
-  dl.facts {
-    padding: calc(var(--spacing) * 3);
-  }
-  ul.set-flush > li.set-line {
+  fieldset.modes {
     padding: calc(var(--spacing) * 3);
   }
   /* A request's actions take a line of their own under its words, at the right. */
@@ -780,7 +623,6 @@ ul.folders li {
   .set-ask .set-actions {
     margin-left: auto;
   }
-  .set-nav a,
   .switch,
   .set-opt label,
   :is(.set-page, .set-pop) [data-slot="button"],

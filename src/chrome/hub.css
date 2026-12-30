@@ -1,14 +1,6 @@
-/* The hub shell (shell.tsx), after the redesign's Hub artboards: the sidebar on the page background, the view a card
-   beside it (8px in, a 1px line, 12px corners) with a 44px header; Inbox · Pages · Notes · Runs; the phone's top bar and
-   tab bar. Theme variables from src/theme/. review.css shares the document (shell.css): a rule here that would reach
-   the review page's markup starts with :where(html:not(.route-page)), which adds no specificity. */
-:root {
-  --content-w: 980px; /* a view's list column */
-  --tabbar-h: calc(
-    var(--spacing) * 18
-  ); /* the phone tab bar (projects-sidebar.tsx TabBar), padding included */
-}
-
+/* The home page (shell.tsx): its header, and the one list of pages (list.tsx). Theme variables from src/theme/. review.css
+   shares the document (shell.css): a rule here that would reach the review page's markup starts with
+   :where(html:not(.route-page)), which adds no specificity. */
 * {
   box-sizing: border-box;
 }
@@ -24,7 +16,7 @@ html:where(:not(.route-page)),
   -webkit-font-smoothing: antialiased;
   font-feature-settings: "cv11";
 }
-/* In the base layer, so a utility (a shadcn Button or Sidebar link's text color) wins over the plain link color. */
+/* In the base layer, so a utility (a shadcn Button's text color) wins over the plain link color. */
 @layer base {
   :where(html:not(.route-page)) a {
     color: var(--primary);
@@ -37,12 +29,6 @@ html:where(:not(.route-page)),
 :where(html:not(.route-page)) em {
   font-style: normal;
 }
-em.live {
-  color: var(--success);
-}
-em.gone {
-  color: var(--destructive);
-}
 .icon {
   flex: none;
 }
@@ -51,99 +37,294 @@ em.gone {
   font-size: var(--fs-xs);
   overflow-wrap: anywhere;
 }
-
-/* ── the frame ── */
-/* The sidebar sits on the page background with no rule beside it; the drawer (a phone) is 300px with an edge. */
-:where(html:not(.route-page)) [data-slot="sidebar-inner"],
-:where(html:not(.route-page)) [data-sidebar="sidebar"][data-mobile="true"] {
-  background: var(--page);
-}
-:where(html:not(.route-page)) [data-sidebar="sidebar"][data-mobile="true"] {
-  width: 300px;
-  max-width: calc(100vw - 48px);
-  border-right: 1px solid var(--border-strong);
-  box-shadow: var(--shadow-pop);
-  animation-timing-function: var(--ease-drawer);
-}
-:where(html:not(.route-page)) [data-sidebar="sidebar"][data-mobile="true"][data-state="open"] {
-  animation-duration: 300ms;
-}
-:where(html:not(.route-page)) [data-slot="sheet-overlay"] {
-  background: color-mix(in srgb, var(--shadow-color) 60%, transparent);
-}
-:where(html:not(.route-page)) .main {
-  min-width: 0;
+.meta {
+  color: var(--muted-foreground);
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
 }
 .content {
-  display: flex;
-  flex-direction: column;
   min-width: 0;
   outline: none;
 }
-@media (width >= 768px) {
-  /* The view: a card 8px in from the window, its lists scrolling under a header that stays. */
-  :where(html:not(.route-page)) .main {
-    height: calc(100svh - var(--spacing) * 4);
-    margin: calc(var(--spacing) * 2) calc(var(--spacing) * 2) calc(var(--spacing) * 2) 0;
-    overflow: hidden;
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--radius-lg);
-    background: var(--background);
-  }
-  :where(html:not(.route-page)) .peer[data-state="collapsed"] ~ .main {
-    margin-left: calc(var(--spacing) * 2);
-  }
-  .content {
-    flex: 1;
-    min-height: 0;
-    overflow-y: auto;
-  }
-}
-@media (width < 768px) {
-  html:where(:not(.route-page)),
-  :where(html:not(.route-page)) body {
-    background: var(--background);
-  }
-}
-@media (width <= 480px) {
-  .content {
-    padding-bottom: var(--tabbar-h);
-  }
-}
 
-/* ── controls (the artboards' btn, icon-btn, filter) ── */
-.btn {
+/* ── the header: the name, search, Settings ── */
+.top {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: calc(var(--spacing) * 4);
+  min-height: 52px;
+  padding: calc(var(--spacing) * 2) calc(var(--spacing) * 5);
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--background);
+}
+.top :is(.brand, .top-link) {
   display: inline-flex;
   flex: none;
   align-items: center;
-  gap: calc(var(--spacing) * 1.5);
-  height: calc(var(--spacing) * 7);
+  gap: calc(var(--spacing) * 2);
+  color: var(--secondary-foreground);
+  font-weight: 500;
+}
+.top :is(.brand, .top-link):hover,
+.top-link[aria-current] {
+  color: var(--foreground);
+}
+.top-link svg {
+  width: 16px;
+  height: 16px;
+}
+.search-btn {
+  display: flex;
+  flex: 0 1 420px;
+  align-items: center;
+  gap: calc(var(--spacing) * 2);
+  min-width: 0;
+  height: calc(var(--spacing) * 8);
+  margin: 0 auto;
   padding: 0 calc(var(--spacing) * 2.5);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-md);
-  background: transparent;
-  color: var(--secondary-foreground);
-  font-size: var(--fs);
-  font-weight: 500;
-  line-height: 1;
-  white-space: nowrap;
-  transition:
-    background-color var(--dur-hover) ease,
-    color var(--dur-hover) ease,
-    border-color var(--dur-hover) ease,
-    transform var(--dur-press) var(--ease-out);
+  background: var(--card);
+  color: var(--muted-foreground);
+  cursor: pointer;
 }
-.btn.sm {
-  height: calc(var(--spacing) * 6);
+.search-btn:hover {
+  color: var(--foreground);
+}
+.search-btn svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+.search-btn span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.search-btn kbd {
+  margin-left: auto;
+  font-size: var(--fs-xs);
+  white-space: nowrap;
+}
+.top-link .n {
+  padding: 0 calc(var(--spacing) * 1.5);
+  border-radius: var(--pill);
+  background: var(--primary-soft);
+  color: var(--primary-hover);
+  font-size: var(--fs-xs);
+}
+
+/* ── the list ── */
+.list {
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: calc(var(--spacing) * 5) calc(var(--spacing) * 5) calc(var(--spacing) * 12);
+}
+.list-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(var(--spacing) * 2) calc(var(--spacing) * 3);
+}
+.list-head h1,
+.set-page h1 {
+  margin: 0;
+  font-size: var(--fs-md);
+  font-weight: 600;
+}
+.list-view {
+  margin-left: auto;
+}
+/* The chat the list is filtered to; a press takes the filter off. */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(var(--spacing) * 1.5);
+  min-width: 0;
+  max-width: 340px;
+  height: calc(var(--spacing) * 8);
+  padding: 0 calc(var(--spacing) * 2.5);
+  border-radius: var(--radius-md);
+  background: var(--primary-soft);
+  color: var(--primary-hover);
+}
+.chip svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+.list section {
+  margin-top: calc(var(--spacing) * 6);
+}
+.list h2 {
+  margin: 0;
+  padding: 0 calc(var(--spacing) * 2) calc(var(--spacing) * 2);
+  font-size: var(--fs);
+  font-weight: 600;
+}
+.list h2 .n {
+  margin-left: calc(var(--spacing) * 1);
+  color: var(--muted-foreground);
+  font-weight: 400;
+}
+.rows {
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--border-subtle);
+  list-style: none;
+}
+.empty,
+.list-foot {
+  margin: calc(var(--spacing) * 6) 0 0;
   padding: 0 calc(var(--spacing) * 2);
-  border-radius: var(--radius-sm);
+  color: var(--muted-foreground);
+}
+.page-row {
+  display: grid;
+  grid-template-columns: 132px minmax(0, 1.2fr) minmax(0, 1fr) 124px 38px 108px 28px;
+  align-items: center;
+  gap: 0 calc(var(--spacing) * 3);
+  min-height: 46px;
+  padding: 0 calc(var(--spacing) * 2);
+  border-bottom: 1px solid var(--border-subtle);
+}
+@media (hover: hover) and (pointer: fine) {
+  .page-row:hover {
+    background: var(--card);
+  }
+}
+.page-row :is(.row-title, .row-from, .row-chat, .row-agent, .row-project) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.page-row > :is(.row-status, .row-from, .row-project, .row-when) {
+  color: var(--muted-foreground);
   font-size: var(--fs-sm);
 }
-.btn.ink {
-  border-color: transparent;
-  background: var(--secondary-foreground);
-  color: var(--primary-foreground);
+.page-row > .row-status[data-tone="ask"] {
+  color: var(--warning);
+  font-weight: 600;
 }
+.page-row > .row-status[data-tone="you"] {
+  color: var(--primary-hover);
+  font-weight: 600;
+}
+.page-row > .row-status[data-tone="agent"] {
+  color: var(--secondary-foreground);
+}
+.page-row > .row-title {
+  padding: calc(var(--spacing) * 2.5) 0;
+  color: var(--foreground);
+  font-weight: 500;
+}
+.page-row > .row-title:hover {
+  text-decoration: underline;
+}
+.row-from > * {
+  display: block;
+}
+.row-chat {
+  color: var(--secondary-foreground);
+}
+.row-chat:hover {
+  text-decoration: underline;
+}
+/* overflow: hidden would cut a link's focus ring off. */
+.page-row :is(.row-title, .row-chat):focus-visible {
+  outline-offset: -2px;
+}
+.row-when {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+/* A phone, or a narrow window: the title over its status, time and project, then the chat, with Reopen and ⋯ at the right. */
+@media (width <= 900px) {
+  .top {
+    gap: calc(var(--spacing) * 2);
+    padding: calc(var(--spacing) * 1) calc(var(--spacing) * 3);
+  }
+  .search-btn kbd {
+    display: none;
+  }
+  .list {
+    padding: calc(var(--spacing) * 4) calc(var(--spacing) * 3) calc(var(--spacing) * 10);
+  }
+  .list h2 {
+    padding-inline: 0;
+  }
+  .page-row {
+    grid-template-columns: auto auto minmax(0, 1fr) auto auto;
+    grid-template-areas: "title title title title menu" "status when project reopen reopen" "from from from reopen reopen";
+    align-items: center;
+    gap: 0 calc(var(--spacing) * 2);
+    padding: calc(var(--spacing) * 1.5) 0 calc(var(--spacing) * 2.5);
+  }
+  .page-row > .row-title {
+    grid-area: title;
+    display: flex;
+    align-items: center;
+    min-height: var(--touch);
+    padding: 0;
+    white-space: normal;
+  }
+  .page-row > .row-status {
+    grid-area: status;
+  }
+  .page-row > .row-when {
+    grid-area: when;
+    text-align: left;
+  }
+  .page-row > .row-project {
+    grid-area: project;
+  }
+  .page-row > .row-project[data-none] {
+    display: none;
+  }
+  .page-row > .row-from {
+    grid-area: from;
+  }
+  .page-row > .row-reopen {
+    grid-area: reopen;
+  }
+  .page-row > .icon-btn {
+    grid-area: menu;
+  }
+}
+@media (width <= 700px), (pointer: coarse) {
+  .top :is(.brand, .top-link),
+  .list-view,
+  .row-chat {
+    min-width: var(--touch);
+    min-height: var(--touch);
+  }
+  .top :is(.brand, .top-link) {
+    justify-content: center;
+  }
+  .list-view {
+    display: inline-flex;
+    align-items: center;
+  }
+  .row-chat {
+    line-height: var(--touch);
+  }
+  .search-btn,
+  .chip,
+  .list [data-slot="button"],
+  .list [data-slot="select-trigger"] {
+    height: var(--touch);
+  }
+  .page-row > .icon-btn {
+    width: var(--touch);
+    height: var(--touch);
+  }
+}
+
+/* ── buttons with an icon only ── */
 :where(html:not(.route-page)) .icon-btn {
   display: inline-grid;
   flex: none;
@@ -162,533 +343,18 @@ em.gone {
     opacity var(--dur-hover) ease,
     transform var(--dur-press) var(--ease-out);
 }
-:where(html:not(.route-page)) .icon-btn.sm {
-  width: calc(var(--spacing) * 6);
-  height: calc(var(--spacing) * 6);
+@media (hover: hover) and (pointer: fine) {
+  :where(html:not(.route-page)) .icon-btn:hover {
+    background: var(--secondary);
+    color: var(--foreground);
+  }
 }
 :where(html:not(.route-page)) .icon-btn svg {
   width: 16px;
   height: 16px;
 }
-.filter {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: calc(var(--spacing) * 1.5);
-  max-width: 220px;
-  height: calc(var(--spacing) * 7);
-  padding: 0 calc(var(--spacing) * 2) 0 calc(var(--spacing) * 2.5);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  background: none;
-  color: var(--secondary-foreground);
-  font-size: var(--fs);
-  cursor: pointer;
-  transition:
-    background-color var(--dur-hover) ease,
-    border-color var(--dur-hover) ease,
-    transform var(--dur-press) var(--ease-out);
-}
-.filter svg {
-  flex: none;
-  width: 14px;
-  height: 14px;
-}
-@media (hover: hover) and (pointer: fine) {
-  .btn:not(.ink):hover {
-    background: var(--secondary);
-    color: var(--foreground);
-  }
-  .btn.ink:hover {
-    background: var(--foreground);
-    color: var(--primary-foreground);
-  }
-  :where(html:not(.route-page)) .icon-btn:hover {
-    background: var(--secondary);
-    color: var(--foreground);
-  }
-  .filter:hover,
-  .filter[data-state="open"] {
-    border-color: var(--border-strong);
-    background: var(--card);
-  }
-}
-.btn:active,
-:where(html:not(.route-page)) .icon-btn:active,
-.filter:active {
-  transform: scale(0.97);
-  transition-duration: 80ms;
-}
-.btn:focus-visible,
-:where(html:not(.route-page)) .icon-btn:focus-visible,
-.filter:focus-visible {
-  outline: 2px solid var(--primary-line);
-  outline-offset: 1px;
-}
 
-/* ── a view's header: 44px, the title, its summary or tabs, the project filter ── */
-.view-h {
-  position: sticky;
-  top: 0;
-  z-index: 5;
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: calc(var(--spacing) * 2.5);
-  min-width: 0;
-  height: 44px;
-  padding: 0 calc(var(--spacing) * 3) 0 calc(var(--spacing) * 5);
-  border-bottom: 1px solid var(--border-subtle);
-  background: var(--background);
-}
-.view-h .side-toggle {
-  margin-left: calc(var(--spacing) * -2);
-}
-.view-h h1 {
-  flex: none;
-  max-width: 50%;
-  margin: 0;
-  overflow: hidden;
-  font-size: var(--fs-title);
-  font-weight: 500;
-  line-height: 20px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-h1 q {
-  color: var(--muted-foreground);
-  font-weight: 400;
-}
-.sum {
-  min-width: 0;
-  margin: 0;
-  overflow: hidden;
-  color: var(--muted-foreground);
-  font-size: var(--fs);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.sum .need {
-  color: var(--primary-hover);
-  font-weight: 500;
-}
-.sum-phone {
-  display: none;
-}
-.view-h .grow {
-  flex: 1;
-}
-.view-alert {
-  padding: calc(var(--spacing) * 3) calc(var(--spacing) * 4) 0;
-}
-
-/* Tabs in the header (Pages): no tray; the chosen one on --secondary. */
-.view-h [data-slot="tabs-list"] {
-  gap: 2px;
-  height: auto;
-  padding: 0;
-  background: none;
-}
-.view-h [data-slot="tabs-trigger"] {
-  flex: none;
-  height: calc(var(--spacing) * 7);
-  padding: 0 calc(var(--spacing) * 2.5);
-  border: 0;
-  border-radius: var(--radius-sm);
-  box-shadow: none;
-  color: var(--muted-foreground);
-  font-size: var(--fs);
-  font-weight: 500;
-  transition:
-    background-color var(--dur-hover) ease,
-    color var(--dur-hover) ease;
-}
-.view-h [data-slot="tabs-trigger"][data-state="active"] {
-  background: var(--secondary);
-  color: var(--foreground);
-}
-.view-h [data-slot="tabs-trigger"] .n {
-  color: var(--muted-foreground);
-  font-size: var(--fs-xs);
-  font-variant-numeric: tabular-nums;
-}
-@media (hover: hover) and (pointer: fine) {
-  .view-h [data-slot="tabs-trigger"]:not([data-state="active"]):hover {
-    background: var(--card);
-    color: var(--secondary-foreground);
-  }
-}
-
-/* ── a view's body: the list column ── */
-.list {
-  padding: calc(var(--spacing) * 1) calc(var(--spacing) * 4) calc(var(--spacing) * 6);
-}
-.list-in {
-  max-width: var(--content-w);
-  margin: 0 auto;
-}
-.rows,
-.notes,
-.parts,
-.previews {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-:where(html:not(.route-page)) .empty {
-  margin: calc(var(--spacing) * 1) 0 calc(var(--spacing) * 2);
-  padding: 0 calc(var(--spacing) * 2);
-  color: var(--muted-foreground);
-}
-.foot {
-  margin: calc(var(--spacing) * 3) 0 0;
-  padding: 0 calc(var(--spacing) * 2);
-  color: var(--muted-foreground);
-  font-size: var(--fs-sm);
-}
-p.same {
-  margin: 0 0 calc(var(--spacing) * 2);
-  color: var(--muted-foreground);
-  font-size: var(--fs-sm);
-  overflow-wrap: anywhere;
-}
-p.same code {
-  color: var(--foreground);
-}
-.meta {
-  color: var(--muted-foreground);
-  font-size: var(--fs-sm);
-  overflow-wrap: anywhere;
-}
-.when {
-  color: var(--muted-foreground);
-  font-size: var(--fs-sm);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-.row-title {
-  font-weight: 500;
-  overflow-wrap: anywhere;
-}
-/* A card of rows: Notes and Search's parts. */
-.card {
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-lg);
-  background: var(--card);
-  overflow: hidden;
-}
-.card > li + li {
-  border-top: 1px solid var(--border-subtle);
-}
-
-/* A group of the Inbox (Needs you, Waiting on agent, Quiet), and Search's sections: a 32px line over its rows. */
-.inbox-group,
-.grp {
-  margin-top: calc(var(--spacing) * 4);
-}
-.grp-h,
-.grp > h2 {
-  display: flex;
-  align-items: center;
-  gap: calc(var(--spacing) * 2);
-  min-width: 0;
-  height: 32px;
-  margin: 0;
-  padding: 0 calc(var(--spacing) * 2);
-}
-.grp-h h2,
-.grp > h2 {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: calc(var(--spacing) * 2);
-  margin: 0;
-  color: var(--foreground);
-  font-size: var(--fs);
-  font-weight: 500;
-}
-.grp-h .n,
-.grp > h2 .n {
-  color: var(--muted-foreground);
-  font-size: var(--fs-xs);
-  font-weight: 400;
-  font-variant-numeric: tabular-nums;
-}
-.grp-h .hint {
-  min-width: 0;
-  margin: 0;
-  overflow: hidden;
-  color: var(--muted-foreground);
-  font-size: var(--fs-sm);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* ── an Inbox row: two lines. Status icon · title, unseen dot, project · next step, Archive, time; the line under. ── */
-.irow {
-  position: relative;
-  display: grid;
-  grid-template-columns: 16px minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 1px calc(var(--spacing) * 2.5);
-  padding: 7px calc(var(--spacing) * 2);
-  border-radius: var(--radius-md);
-  transition: background-color var(--dur-hover) ease;
-}
-.irow .status {
-  grid-column: 1;
-  grid-row: 1;
-}
-.irow .l1 {
-  display: flex;
-  grid-column: 2;
-  grid-row: 1;
-  align-items: center;
-  gap: calc(var(--spacing) * 2);
-  min-width: 0;
-}
-.irow .row-title,
-.prow .row-title {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--foreground);
-  font-size: var(--fs-title);
-  font-weight: 500;
-  line-height: 20px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  overflow-wrap: normal;
-}
-.irow .row-project {
-  flex: none;
-  color: var(--muted-foreground);
-  font-size: var(--fs-sm);
-  white-space: nowrap;
-}
-.irow .meta {
-  flex: none;
-  white-space: nowrap;
-}
-.unseen {
-  flex: none;
-  width: 6px;
-  height: 6px;
-  border-radius: var(--pill);
-  background: var(--primary);
-}
-/* 20px tall like the time, so a one-line row stays 35px: the 24px step and Archive overhang it by 2px. */
-.irow .acts {
-  display: flex;
-  grid-column: 3;
-  grid-row: 1 / span 2;
-  align-items: center;
-  gap: calc(var(--spacing) * 1.5);
-  height: 20px;
-}
-.irow .when {
-  width: 32px;
-  text-align: right;
-}
-.irow .pv {
-  grid-column: 2;
-  grid-row: 2;
-  min-width: 0;
-  margin: 0;
-  overflow: hidden;
-  color: var(--muted-foreground);
-  font-size: var(--fs);
-  /* A 30px line, as the Main and PhoneInbox artboards draw it: a two-line row is 65px (77px on a phone). */
-  line-height: 30px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.pv b {
-  color: var(--secondary-foreground);
-  font-weight: 500;
-}
-.pv .held {
-  color: var(--warning);
-}
-/* Archive joins the row on hover or focus where there is hover (Main): it takes a slot, so the step moves left beside
-   it. Elsewhere, and on a phone-wide window even with a mouse, the ⋯ menu has it. */
-.irow .archive {
-  display: none;
-}
-@media (width > 480px) and (hover: hover) and (pointer: fine) {
-  .irow:is(:hover, :focus-within) .archive {
-    display: inline-grid;
-  }
-}
-/* A Pages row's ⋯ takes the time's place on hover (the same swap as a sidebar row). */
-.irow .row-menu-btn,
-.prow .row-menu-btn {
-  right: calc(var(--spacing) * 2);
-  width: 24px;
-  height: 24px;
-  border-radius: var(--radius-sm);
-  background: var(--muted);
-  color: var(--foreground);
-}
-@media (width >= 768px) {
-  /* Over the Updated column, 14px in from the row's edge (HubPages). */
-  .prow .row-menu-btn {
-    right: calc(var(--spacing) * 3.5);
-  }
-  .irow:is(:hover, :focus-within, :has([data-state="open"])) .when,
-  .prow:is(:hover, :focus-within, :has([data-state="open"])) .when {
-    visibility: hidden;
-  }
-}
-/* An Inbox row on a wide screen with a mouse: hover shows the step and Archive and keeps the time (Main). Its ⋯ menu
-   opens on right-click or Shift+F10; the ⋯ shows only while the keyboard is on it or its menu is open, where the
-   menu hangs from it. */
-@media (width >= 768px) and (hover: hover) and (pointer: fine) {
-  .irow .row-menu-btn:not(:focus-visible, [data-state="open"]) {
-    opacity: 0;
-    pointer-events: none;
-  }
-  .irow:is(:hover, :focus-within, :has([data-state="open"])) .when {
-    visibility: visible;
-  }
-  .irow:has(.row-menu-btn:is(:focus-visible, [data-state="open"])) .when {
-    visibility: hidden;
-  }
-}
-@media (hover: hover) and (pointer: fine) {
-  .irow:hover,
-  .prow:hover {
-    background: var(--secondary);
-    transition-duration: 0ms;
-  }
-}
-.irow:has([data-state="open"]),
-.prow:has([data-state="open"]) {
-  background: var(--secondary);
-}
-/* The row being dragged onto a project. */
-.page-row[data-lifted] {
-  background: var(--secondary);
-  opacity: 0.4;
-  outline: 1px dashed var(--border-strong);
-  outline-offset: -1px;
-}
-/* It keeps its time and shows no hover controls (HubMove), though the browser keeps it hovered during the drag. */
-.page-row[data-lifted][data-lifted] .archive {
-  display: none;
-}
-.page-row[data-lifted][data-lifted] .row-menu-btn {
-  opacity: 0;
-}
-.page-row[data-lifted][data-lifted] .when {
-  visibility: visible;
-}
-
-/* ── a Pages row: one 36px line. Status icon · title, unseen dot, unanswered notes · project · time (⋯ on hover). ── */
-.colh,
-.prow {
-  display: flex;
-  align-items: center;
-  gap: calc(var(--spacing) * 2.5);
-  padding: 0 calc(var(--spacing) * 2);
-}
-.colh {
-  height: 30px;
-  margin-bottom: calc(var(--spacing) * 1);
-  border-bottom: 1px solid var(--border-subtle);
-  color: var(--muted-foreground);
-  font-size: var(--fs-sm);
-}
-.colh .c-st {
-  flex: none;
-  width: 16px;
-}
-.colh .c-tm {
-  flex: none;
-  width: 36px;
-  text-align: right;
-}
-.colh .grow,
-.prow .grow {
-  flex: 1;
-}
-.prow {
-  position: relative;
-  min-height: 36px;
-  border-radius: var(--radius-sm);
-  transition: background-color var(--dur-hover) ease;
-}
-.prow .t-count {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: calc(var(--spacing) * 1);
-  color: var(--primary-hover);
-  font-size: var(--fs-sm);
-  font-weight: 500;
-}
-.prow .t-count svg {
-  width: 12px;
-  height: 12px;
-}
-.pj-cell {
-  flex: none;
-  width: 150px;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.prow .pj-cell {
-  color: var(--muted-foreground);
-  font-size: var(--fs);
-}
-/* Plain muted text like the time (HubPages `.pj`); it lifts to --secondary-foreground on hover. */
-.prow .row-project a {
-  color: inherit;
-  text-decoration: none;
-  transition: color var(--dur-hover) ease;
-}
-.prow .row-project a:hover {
-  color: var(--secondary-foreground);
-  transition-duration: 0ms;
-}
-.prow .when {
-  flex: none;
-  width: 36px;
-  text-align: right;
-}
-@media (width <= 480px) {
-  .colh {
-    display: none;
-  }
-  .prow {
-    flex-wrap: wrap;
-    gap: calc(var(--spacing) * 1) calc(var(--spacing) * 2.5);
-    padding-block: calc(var(--spacing) * 2);
-  }
-  /* Two lines: the title (it has the row) and its count; then the project and the time. The ⋯ keeps the right edge. */
-  .prow .row-title {
-    flex: 1 1 calc(100% - 80px);
-  }
-  .prow .grow {
-    display: none;
-  }
-  .prow .pj-cell {
-    width: auto;
-    max-width: 60%;
-    margin-left: calc(var(--spacing) * 6.5);
-  }
-  .prow .when {
-    width: auto;
-    margin-left: auto;
-  }
-  .prow .row-menu-btn {
-    right: calc(var(--spacing) * 2);
-    background: none;
-    color: var(--muted-foreground);
-  }
-}
-/* ── the ⋯ menu and the project filter: a 12px popover of 30px items ── */
+/* ── the ⋯ menus: a 12px popover of 30px items ── */
 .hub-menu,
 [data-slot="dropdown-menu-content"].page-menu,
 [data-slot="dropdown-menu-sub-content"].page-menu {
@@ -710,16 +376,6 @@ p.same code {
 .hub-mi[data-highlighted] {
   background: var(--secondary);
   color: var(--foreground);
-}
-.hub-mi .chk {
-  width: 14px;
-  height: 14px;
-  margin-left: auto;
-  color: var(--secondary-foreground);
-}
-.hub-msep {
-  margin: calc(var(--spacing) * 1.5) calc(var(--spacing) * -1.5);
-  background: var(--border-subtle);
 }
 
 /* ── the toast: 40px, bottom centre, Undo as a quiet button ── */
@@ -755,15 +411,6 @@ p.same code {
     margin-inline: auto;
   }
 }
-/* Centred on the view card, not the window, while the sidebar is open beside it (Main): half the sidebar, less the
-   card's 8px right margin. No wider than the card, less 8px a side, so a narrow window keeps it on screen. */
-@media (width >= 768px) {
-  .hub:has([data-slot="sidebar"][data-state="expanded"])
-    [data-sonner-toaster][data-x-position="center"] {
-    --width: min(560px, calc(100vw - var(--sidebar-width) - 24px)) !important;
-    left: calc(50% + (var(--sidebar-width) - 8px) / 2);
-  }
-}
 [data-sonner-toast].hub-toast [data-button].hub-toast-undo {
   height: calc(var(--spacing) * 6);
   padding: 0 calc(var(--spacing) * 2);
@@ -775,287 +422,6 @@ p.same code {
 }
 [data-sonner-toast].hub-toast [data-button].hub-toast-undo:hover {
   background: var(--secondary);
-}
-
-/* ── phone: the header is the top bar (52px), rows are full width with a line under each ── */
-@media (width < 768px) {
-  .view-h {
-    gap: calc(var(--spacing) * 1);
-    padding: 0 calc(var(--spacing) * 2) 0 calc(var(--spacing) * 3);
-  }
-  /* The ⋯ stays in view without a wide screen's hover: the row's step and time keep clear of it, and a column header's
-     last column stays over them. */
-  .irow .acts,
-  .prow .when,
-  .colh > :last-child {
-    margin-right: 28px;
-  }
-  .view-h .side-toggle {
-    margin-left: calc(var(--spacing) * -1);
-  }
-}
-/* A touch screen's header filter (the project picker): 44px to touch, drawn at 28px (its reach is from inside its
-   1px edge). */
-@media (max-width: 639px) {
-  .view-h .filter {
-    position: relative;
-  }
-  .view-h .filter::before {
-    content: "";
-    position: absolute;
-    inset: -9px 0;
-  }
-}
-@media (width <= 480px) {
-  .view-h {
-    flex-wrap: wrap;
-    gap: 2px;
-    height: auto;
-    min-height: 52px;
-    padding: 0 calc(var(--spacing) * 1);
-  }
-  .view-h .side-toggle,
-  .view-h .phone-search {
-    width: var(--touch);
-    height: var(--touch);
-    margin: calc(var(--spacing) * 1) 0;
-    border-radius: calc(var(--radius) * 1.25);
-    color: var(--secondary-foreground);
-  }
-  .view-h .side-toggle svg,
-  .view-h .phone-search svg {
-    width: 20px;
-    height: 20px;
-  }
-  .view-h .side-toggle {
-    order: 0;
-  }
-  .view-h h1 {
-    flex: 1;
-    order: 1;
-    max-width: none;
-    padding-left: 2px;
-    font-size: var(--fs-md);
-  }
-  .view-h .phone-search {
-    order: 2;
-  }
-  .view-h .sum,
-  .view-h .grow,
-  .view-h .filter {
-    display: none;
-  }
-  .view-h [data-slot="tabs-list"] {
-    flex-basis: 100%;
-    order: 3;
-    justify-content: flex-start;
-    padding: 0 calc(var(--spacing) * 2) calc(var(--spacing) * 2);
-  }
-  .sum-phone {
-    display: block;
-    padding: calc(var(--spacing) * 3) calc(var(--spacing) * 4) calc(var(--spacing) * 1);
-    white-space: normal;
-  }
-  .list {
-    padding: 0 0 calc(var(--spacing) * 6);
-  }
-  .inbox-group,
-  .grp {
-    margin-top: calc(var(--spacing) * 2);
-  }
-  .inbox-group + .inbox-group {
-    margin-top: calc(var(--spacing) * 3);
-  }
-  .grp-h,
-  .grp > h2 {
-    padding: 0 calc(var(--spacing) * 4);
-  }
-  .grp-h .hint {
-    display: none;
-  }
-  :where(html:not(.route-page)) .empty,
-  .foot {
-    padding: 0 calc(var(--spacing) * 4);
-  }
-  .irow {
-    grid-template-columns: 16px minmax(0, 1fr) auto;
-    gap: 2px calc(var(--spacing) * 3);
-    padding: 11px calc(var(--spacing) * 4);
-    border-bottom: 1px solid var(--border-subtle);
-    border-radius: 0;
-  }
-  .irow .row-title {
-    font-size: var(--fs-md);
-    line-height: 22px;
-  }
-  .irow .row-project,
-  .irow .meta,
-  .irow .unseen {
-    display: none;
-  }
-  .irow .acts {
-    display: contents;
-  }
-  /* No hover on a phone: Archive is in the row's ⋯ menu. */
-  .irow .archive {
-    display: none;
-  }
-  .irow .when {
-    grid-column: 3;
-    grid-row: 1;
-    width: auto;
-    margin-right: calc(var(--spacing) * 7);
-  }
-  .irow .pv {
-    grid-column: 2 / span 2;
-    white-space: nowrap;
-  }
-  .irow .next {
-    grid-column: 2 / span 2;
-    grid-row: 3;
-    justify-self: start;
-    height: var(--control-h-lg);
-    margin-top: calc(var(--spacing) * 1.5);
-    padding: 0 calc(var(--spacing) * 3);
-    border-radius: var(--radius-md);
-    font-size: var(--fs);
-  }
-  .irow .row-menu-btn {
-    top: 22px;
-    right: calc(var(--spacing) * 2);
-    background: none;
-    color: var(--muted-foreground);
-  }
-  .prow {
-    border-bottom: 1px solid var(--border-subtle);
-    border-radius: 0;
-    padding-inline: calc(var(--spacing) * 4) calc(var(--spacing) * 10);
-  }
-  /* The row's right padding already keeps the time clear of the ⋯. */
-  .prow .when {
-    margin-right: 0;
-  }
-}
-
-/* Notes' device line under its header. */
-.notes-filter {
-  margin: calc(var(--spacing) * 3) 0 0;
-  padding: 0 calc(var(--spacing) * 2);
-  color: var(--muted-foreground);
-}
-.quote {
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
-}
-.pv .quote {
-  white-space: nowrap;
-}
-
-.st-dot {
-  flex: none;
-  width: 8px;
-  height: 8px;
-  border: 1.5px solid currentColor;
-  border-radius: var(--pill);
-}
-
-/* ── notes, parts ── */
-.filters {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: calc(var(--spacing) * 2);
-  margin: calc(var(--spacing) * 4) 0 0;
-}
-.notes.card,
-.content > .card {
-  margin-top: calc(var(--spacing) * 4);
-}
-:where(html:not(.route-page)) .note {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  gap: calc(var(--spacing) * 2) calc(var(--spacing) * 4);
-  padding: calc(var(--spacing) * 3) calc(var(--spacing) * 4);
-}
-.st {
-  flex: none;
-  width: 104px;
-  display: inline-flex;
-  align-items: center;
-  gap: calc(var(--spacing) * 1.5);
-  padding-top: calc(var(--spacing) * 0.5);
-  font-size: var(--fs-sm);
-  font-weight: 500;
-}
-.st .st-dot {
-  width: 8px;
-  height: 8px;
-  border: 0;
-  background: currentColor;
-}
-.st.waiting {
-  color: var(--warning);
-}
-.st.done {
-  color: var(--success);
-}
-.note-main {
-  flex: 1 1 320px;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: calc(var(--spacing) * 2);
-}
-.note-main > a {
-  color: var(--foreground);
-}
-.note-main > a:hover {
-  color: var(--primary-hover);
-}
-.note .quote {
-  margin: 0;
-}
-.note .meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: calc(var(--spacing) * 1) calc(var(--spacing) * 2);
-  color: var(--faint-foreground);
-}
-.note b.by {
-  color: var(--secondary-foreground);
-  font-weight: 500;
-}
-.note .meta a {
-  color: var(--muted-foreground);
-}
-.note .meta a:hover {
-  color: var(--primary-hover);
-}
-.note code.target {
-  padding: calc(var(--spacing) * 0.5) calc(var(--spacing) * 1.5);
-  border-radius: var(--radius-sm);
-  background: var(--secondary);
-  color: var(--secondary-foreground);
-}
-.note > .when {
-  margin-left: auto;
-}
-.part {
-  padding: calc(var(--spacing) * 3) calc(var(--spacing) * 4);
-}
-.part > a {
-  display: flex;
-  flex-direction: column;
-  gap: calc(var(--spacing) * 1);
-}
-.part-title {
-  color: var(--foreground);
-  font-weight: 600;
-}
-.snippet {
-  color: var(--secondary-foreground);
 }
 
 /* The first tab stop: hidden until it has focus, then over the bar. */

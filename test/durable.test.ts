@@ -1459,7 +1459,7 @@ test("session files from before the database are imported once, every state inta
     let store = await SessionStore.open(dir);
     check(store);
     // A server's other changes to the row leave the notes alone.
-    store.touch(store.get(id) as Session);
+    store.saveSession(store.get(id) as Session);
     store.close();
     assert.deepEqual(fs.readdirSync(sessions), [`${id}.json.imported`]);
 

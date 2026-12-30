@@ -78,7 +78,6 @@ export type FrameMessage = { austere: 1 } & (
   | { type: "changes"; ids?: unknown }
   | { type: "toggle-mode" }
   | { type: "quick-switch" }
-  | { type: "toggle-sidebar" }
   | { type: "open-url"; url: unknown }
   | { type: "history"; id?: unknown }
   | { type: "note-action"; action?: unknown; id?: unknown }

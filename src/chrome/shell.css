@@ -8,17 +8,7 @@
 @import "./review.css";
 
 /* Moving to a review page (shell.tsx, openInApp): the old page holds until the new frame has drawn, then the two
-   crossfade, quickly. The sidebar is the same on both sides: it is not faded, it is simply the new one. */
-[data-slot="sidebar-container"] {
-  view-transition-name: austere-side;
-}
-::view-transition-old(austere-side) {
-  display: none;
-}
-::view-transition-group(austere-side),
-::view-transition-new(austere-side) {
-  animation: none;
-}
+   crossfade, quickly. */
 ::view-transition-old(root),
 ::view-transition-new(root) {
   animation-duration: 120ms;

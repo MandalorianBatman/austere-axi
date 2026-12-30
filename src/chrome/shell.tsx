@@ -1,12 +1,12 @@
-// The owner's app: the hub and the review pages, in one document (the server gives it to the owner at / and at /s/<id>). A sidebar of
-// projects and their pages stays drawn while the router swaps what is beside it:
-// the hub's views Inbox (default) · Pages · Notes · Settings (settings.tsx) and search over /hub/api
-// (src/cli/hub-api.ts), or a review page (review-app.tsx's ReviewPage, with its own data from /s/<id>/boot).
-// React over one store (hub-store.ts), shadcn's Sidebar for the frame, toasts for what a change says. The server
-// answers only the owner (the cookie); this page holds no secret of its own.
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { CSSProperties, ReactElement } from "react";
+// The owner's app: the home page and the review pages, in one document (the server gives it to the owner at / and at /s/<id>).
+// The router swaps what is shown: the one list of pages (list.tsx), Settings (settings.tsx), or a review page
+// (review-app.tsx's ReviewPage, with its own data from /s/<id>/boot). Search (palette.tsx) opens over any of them.
+// React over one store (hub-store.ts), toasts for what a change says. The server answers only the owner (the cookie);
+// this page holds no secret of its own.
+import { useEffect, useLayoutEffect, useRef } from "react";
+import type { ReactElement } from "react";
 import { createRoot } from "react-dom/client";
+import { Search, Settings } from "lucide-react";
 import {
   Outlet,
   RouterProvider,
@@ -17,195 +17,95 @@ import {
   useRouterState,
 } from "@tanstack/react-router";
 import { BOOT } from "./hub-env.ts";
-import { ReviewPage, SHEET_BELOW } from "./review-app.tsx";
-import { SID, setOpen } from "./review-env.ts";
+import { PageList } from "./list.tsx";
+import { LogoMark } from "./logo-mark.tsx";
+import { Palette } from "./palette.tsx";
+import { ReviewPage } from "./review-app.tsx";
+import { SID, setOpen, shortcut } from "./review-env.ts";
 import { drawAhead } from "./review-frame-ahead.ts";
+import { openSwitcher } from "./review-nav.ts";
 import { S, useReview } from "./review-store.ts";
 import { useSide } from "./review-side.ts";
 import { REVIEW_IO } from "./review-io.ts";
 import type { Boot } from "./review-types.ts";
-import { InboxView, NotesView, PagesView, SearchView } from "./hub-views.tsx";
-import type { SidebarRow } from "../shared/hub-api.ts";
-import type { PageMenuItems } from "./page-menu.tsx";
-import {
-  hubMovePage,
-  hubPageHref,
-  hubPageMenu,
-  askSearchFocus,
-  focusView,
-  takeSearchFocus,
-} from "./hub-parts.tsx";
-import { AppSidebar, SearchField, TabBar } from "./projects-sidebar.tsx";
+import { focusView } from "./hub-parts.tsx";
 import { SettingsView } from "./settings.tsx";
-import { useSidebarOpen } from "./side-state.ts";
-import {
-  followUrl,
-  go,
-  loadMoreProject,
-  loadSide,
-  needsYou as needsYouCount,
-  reload,
-  setNavigate,
-  start,
-  toUrl,
-  toggleProject,
-  toggleSection,
-  useHub,
-} from "./hub-store.ts";
-import { VIEWS } from "./views.ts";
-import { fail } from "./hub-toast.ts";
+import { followUrl, reload, start, useHub } from "./hub-store.ts";
 import { Toaster } from "@/chrome/ui/sonner";
-import { SidebarInset, SidebarProvider, useSidebar } from "@/chrome/ui/sidebar";
 import { HubDialogs } from "./hub-dialog.tsx";
 import { startTheme } from "./theme.ts";
 import { startWatch } from "./hub-watch.ts";
 import { nameTab } from "./tab-title.ts";
 
-function useCounts(): { needsYou: number; waiting: number } {
-  const needsYou = useHub(needsYouCount);
+/** The home page's header: the way back to the list, search, and Settings with the people waiting there. */
+function TopBar(): ReactElement {
   const waiting = useHub((s) => s.waitingPeople);
-  return { needsYou, waiting };
-}
-
-/** The sidebar's search: a pause in typing searches; emptying the box goes back to the view before it. Ctrl+K (⌘K) focuses it. */
-function SearchBox(): ReactElement {
-  // Searching is the hub's search view on screen: on a review page the box starts empty and a search opens the view.
-  const onHub = useRouterState({ select: (s) => s.location.pathname === "/" });
-  const searching = useHub((s) => s.state.view === "search") && onHub;
-  const q = useHub((s) => s.state.q);
-  const shown = searching ? q : "";
-  const [text, setText] = useState(shown);
-  const [seen, setSeen] = useState(shown);
-  const timer = useRef(0);
-  // The URL decides what the box shows (a click on another view, Back).
-  if (seen !== shown) {
-    setSeen(shown);
-    setText(shown);
-  }
-  useEffect(() => () => clearTimeout(timer.current), []);
-  const { isMobile, setOpenMobile } = useSidebar();
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent): void => {
-      if (e.key.toLowerCase() !== "k" || !(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey)
-        return;
-      // A review page has its own Ctrl/Cmd+K: the switcher (review-nav.tsx).
-      if (location.pathname !== "/") return;
-      e.preventDefault();
-      const box = document.querySelector<HTMLInputElement>("#side .search input");
-      if (box) return box.select();
-      // On a narrow screen the box is in the drawer: open it, and the box takes focus once drawn.
-      if (isMobile) {
-        askSearchFocus();
-        setOpenMobile(true);
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [isMobile, setOpenMobile]);
+  const inSettings = useHub((s) => s.state.view === "settings");
   return (
-    <form
-      className="search"
-      role="search"
-      onSubmit={(e) => {
-        e.preventDefault();
-        clearTimeout(timer.current);
-        const asked = text.trim();
-        if (asked) go(null, { view: "search", q: asked }, !searching);
-      }}
-    >
-      <SearchField
-        ref={(el: HTMLInputElement | null) => {
-          if (el && takeSearchFocus()) el.focus();
-        }}
-        value={text}
-        onChange={(e) => {
-          setText(e.target.value);
-          const asked = e.target.value.trim();
-          clearTimeout(timer.current);
-          // A move to another view or page (a click, Back) before the pause is over cancels this search.
-          const typedAt = useHub.getState().state;
-          const typedOn = location.href;
-          timer.current = window.setTimeout(() => {
-            const { state, previous } = useHub.getState();
-            if (state !== typedAt || location.href !== typedOn) return;
-            const onSearch = location.pathname === "/" && state.view === "search";
-            if (asked) go(null, { view: "search", q: asked }, !onSearch);
-            else if (onSearch) go(null, { view: previous, q: "" });
-          }, 200);
-        }}
-      />
-    </form>
+    <header className="top">
+      <a className="brand" href="/" aria-label="austere-axi, all pages">
+        <LogoMark size={20} />
+        <span className="max-xs:hidden">austere-axi</span>
+      </a>
+      <button
+        type="button"
+        className="search-btn"
+        aria-keyshortcuts="Control+K Meta+K"
+        onClick={(e) => openSwitcher(e.currentTarget)}
+      >
+        <Search aria-hidden="true" />
+        <span>Search pages and chats</span>
+        <kbd aria-hidden="true">{shortcut("K")}</kbd>
+      </button>
+      <a
+        className="top-link"
+        href="/?view=settings"
+        aria-current={inSettings ? "page" : undefined}
+        aria-label={waiting ? `Settings, ${waiting} waiting for you` : "Settings"}
+      >
+        <Settings aria-hidden="true" />
+        <span className="max-xs:hidden">Settings</span>
+        {waiting ? <span className="n">{waiting}</span> : null}
+      </a>
+    </header>
   );
 }
 
-function Content(): ReactElement | null {
+function Home(): ReactElement {
   const view = useHub((s) => s.state.view);
-  switch (view) {
-    case "inbox":
-      return <InboxView />;
-    case "pages":
-      return <PagesView />;
-    case "notes":
-      return <NotesView />;
-    case "settings":
-      return <SettingsView />;
-    case "search":
-      return <SearchView />;
-  }
-}
-
-/** The drawer closes on every move the router starts, a tap on the address already shown too. (Focus goes back to the toggle: ui/sidebar.tsx.) */
-function DrawerWatch(): null {
-  const { setOpenMobile } = useSidebar();
-  useEffect(
-    () => router.subscribe("onBeforeNavigate", () => setOpenMobile(false)),
-    [setOpenMobile],
+  return (
+    <>
+      <TopBar />
+      <main className="content" id="content" tabIndex={-1}>
+        {view === "settings" ? <SettingsView /> : <PageList />}
+      </main>
+    </>
   );
-  return null;
 }
 
 function Shell(): ReactElement {
-  // The review page drawn, or null on the hub: what the router shows, not an address still loading.
+  // The review page drawn, or null on the home page: what the router shows, not an address still loading.
   const pageId = useRouterState({
     select: (s) =>
       (s.matches.find((m) => m.routeId === pageRoute.id)?.params as { id?: string })?.id ?? null,
   });
-  const state = useHub((s) => s.state);
-  const sidePages = useHub((s) => s.sidePages);
-  const sideInbox = useHub((s) => s.sideInbox);
-  const sideProjects = useHub((s) => s.sideProjects);
-  const closedProjects = useHub((s) => s.closedProjects);
-  const closedSections = useHub((s) => s.closedSections);
-  const sideStatus = useHub((s) => s.sideStatus);
-  const rowMenu = (row: SidebarRow): PageMenuItems =>
-    hubPageMenu(sidePages.find((p) => p.id === row.id) ?? row, hubPageHref);
-  const counts = useCounts();
-  const side = useSidebarOpen(true);
-  // On a review page no view is current; its row is: the page whose copies hold the one open.
-  const view = pageId ? "" : state.view;
-  const selected = pageId ? "" : state.project;
-  const currentId = pageId
-    ? (sidePages.find(
-        (p) => p.id === pageId || p.open_id === pageId || p.copies.some((c) => c.id === pageId),
-      )?.id ?? pageId)
-    : undefined;
-
   const pageTitle = useRouterState({
     select: (s) =>
       (s.matches.find((m) => m.routeId === pageRoute.id)?.loaderData as Boot | undefined)?.title ??
       "",
   });
+  const label = useHub((s) =>
+    s.state.view === "settings" ? "Settings" : s.state.archived ? "Archived pages" : "Pages",
+  );
   // A move inside the app is no page load: a screen reader hears what is now shown (not on the first load).
   const said = useRef<HTMLParagraphElement>(null);
   const first = useRef(true);
   useEffect(() => {
-    const label =
-      state.view === "search" ? "Search" : VIEWS.find((v) => v.id === state.view)?.label;
     // A review page names itself (review-viewer.tsx).
-    if (!pageId) nameTab(`${label} · austere-axi hub`);
+    if (!pageId) nameTab(`${label} · austere-axi`);
     if (first.current) first.current = false;
-    else if (said.current) said.current.textContent = (pageId ? pageTitle : label) ?? "";
-  }, [state.view, pageId, pageTitle]);
+    else if (said.current) said.current.textContent = pageId ? pageTitle : label;
+  }, [label, pageId, pageTitle]);
 
   // The stylesheet keeps each route's rules to its own markup (review.css, hub.css): set before the first paint.
   useLayoutEffect(() => {
@@ -214,100 +114,21 @@ function Shell(): ReactElement {
   }, [pageId]);
 
   return (
-    <SidebarProvider
-      className={pageId ? "review-shell min-h-0" : "hub"}
-      style={{ "--sidebar-width": "240px" } as CSSProperties}
-      // The review header needs about 900 px of its own: under SHEET_BELOW its sidebar is a sheet over the page.
-      breakpoint={pageId ? SHEET_BELOW : undefined}
-      {...side}
-    >
+    <div className={pageId ? "review-shell" : "hub"}>
       <a className="skip-link" href="#content">
         {pageId ? "Skip to the page" : "Skip to content"}
       </a>
       <p ref={said} role="status" aria-live="polite" aria-atomic="true" className="sr-only" />
-      <AppSidebar
-        onThemeFail={(text) => void fail(text)}
-        version={BOOT.version}
-        view={view}
-        counts={{ inbox: counts.needsYou, settings: counts.waiting }}
-        search={<SearchBox />}
-        inbox={
-          sideInbox
-            ? {
-                inbox: sideInbox,
-                needsYou: counts.needsYou,
-                inboxHref: toUrl({ ...state, view: "inbox", project: "" }),
-                archivedHref: toUrl({
-                  ...state,
-                  view: "pages",
-                  pagesView: "archived",
-                  project: "",
-                }),
-                onInbox: (e) => go(e, { view: "inbox", project: "" }),
-                onArchived: (e) => go(e, { view: "pages", pagesView: "archived", project: "" }),
-                pageMenu: rowMenu,
-                movable: true,
-                currentId,
-                collapsed: closedSections.includes("inbox"),
-                onToggle: () => toggleSection("inbox"),
-              }
-            : undefined
-        }
-        local={{
-          allPages: {
-            count: sideInbox?.total,
-            href: toUrl({ ...state, view: "pages", pagesView: "open", project: "" }),
-            onClick: (e) => go(e, { view: "pages", pagesView: "open", project: "" }),
-          },
-          settings: {
-            href: toUrl({ ...state, view: "settings" }),
-            onClick: (e) => go(e, { view: "settings" }),
-          },
-          projects: {
-            projects: sideProjects,
-            status: sideStatus,
-            onRetry: () => void loadSide(),
-            collapsed: closedSections.includes("projects"),
-            onToggle: () => toggleSection("projects"),
-            closed: closedProjects,
-            onToggleProject: toggleProject,
-            selected,
-            projectHref: (id) => toUrl({ ...state, project: id }),
-            onSelect: (e, id) => go(e, { project: id }),
-            allHref: toUrl({ ...state, view: "pages", pagesView: "open", project: "" }),
-            onAll: (e) => go(e, { view: "pages", pagesView: "open", project: "" }),
-            onMore: loadMoreProject,
-            pageMenu: rowMenu,
-            onDropPage: hubMovePage,
-            currentId,
-          },
-        }}
-      />
-      <DrawerWatch />
-      {/* A review page lays itself out beside the sidebar (review-app.tsx); the hub's views sit in the inset. */}
-      {pageId ? (
-        <Outlet />
-      ) : (
-        <SidebarInset className="main">
-          <div className="content" id="content" tabIndex={-1}>
-            <Outlet />
-          </div>
-          <TabBar
-            view={state.view}
-            viewHref={(v) => toUrl({ ...state, view: v })}
-            onView={(e, v) => go(e, { view: v })}
-            counts={{ inbox: counts.needsYou, settings: counts.waiting }}
-          />
-        </SidebarInset>
-      )}
+      <Outlet />
+      <Palette />
       <Toaster
         position="bottom-center"
         offset={{ bottom: 28 }}
-        mobileOffset={{ bottom: "calc(var(--tabbar-h) + var(--spacing) * 3)" }}
+        mobileOffset={{ bottom: 16 }}
         toastOptions={{ classNames: { toast: "hub-toast", actionButton: "hub-toast-undo" } }}
       />
       <HubDialogs />
-    </SidebarProvider>
+    </div>
   );
 }
 
@@ -347,7 +168,7 @@ function PageError(): ReactElement {
 }
 
 const rootRoute = createRootRoute({ component: Shell });
-const hubRoute = createRoute({ getParentRoute: () => rootRoute, path: "/", component: Content });
+const hubRoute = createRoute({ getParentRoute: () => rootRoute, path: "/", component: Home });
 const pageRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/s/$id",
@@ -375,7 +196,7 @@ const openRoute = createRoute({
     });
   },
 });
-// The hub owns its query's format (hub-store.ts toUrl, fromUrl): plain strings, never the router's JSON (a search for
+// The home page owns its query's format (hub-store.ts listUrl, fromUrl): plain strings, never the router's JSON (a search for
 // 0.30 must stay "0.30").
 const router = createRouter({
   routeTree: rootRoute.addChildren([hubRoute, pageRoute, openRoute]),
@@ -430,9 +251,9 @@ function frameDrawn(id: string, ms: number): Promise<void> {
  * Open an address in the app. To a review page, the page on screen stays there until the new page's frame has drawn
  * (a second at most), then the two crossfade (shell.css): no blank stage, no half-drawn page, no flash.
  */
-function openInApp(href: string, replace = false): void {
+function openInApp(href: string): void {
   const id = pageIn(href);
-  const move = (): Promise<void> => router.navigate({ href, replace });
+  const move = (): Promise<void> => router.navigate({ href });
   if (!id) return void move();
   const transition = (): void => {
     if (typeof document.startViewTransition !== "function") return void move();
@@ -446,16 +267,14 @@ function openInApp(href: string, replace = false): void {
   };
   transition();
 }
-/** The review page reads the sidebar's lists from review-side.ts: here they are the hub's. */
+/** The review page reads the lists from review-side.ts: here they are the home page's. */
 const shareSide = (s: ReturnType<typeof useHub.getState>): void =>
-  useSide.setState({ projects: s.projects, pages: s.sidePages });
+  useSide.setState({ projects: s.projects, pages: s.pages });
 
 startTheme(BOOT.theme);
 // Before the lists are first read (start): its first ask is then the older of the two.
 startWatch({ open: (href) => openInApp(href), shown: () => pageIn(location.pathname) });
-// Before the router reads the address: the hub's own address is put in its full form first.
 start();
-setNavigate((href, replace) => void router.navigate({ href, replace }));
 setOpen((href) => openInApp(href));
 router.subscribe("onResolved", (e) => {
   followUrl();
@@ -473,7 +292,7 @@ router.subscribe("onRendered", (e) => {
 });
 shareSide(useHub.getState());
 useHub.subscribe(shareSide);
-// A change made from the review page's ⋯ menu reads the one sidebar again.
+// A change made from the review page's ⋯ menu reads the list again.
 REVIEW_IO.reload = reload;
 // The rows, crumbs, switcher and banners are plain links: every one opens in the app, none reloads the document.
 document.addEventListener("click", (e) => {
